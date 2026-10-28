@@ -1,4 +1,4 @@
-# serre-Microcontroleur-
+# Serre-Microcontroleur
 Le projet vise à concevoir une mini serre intelligente servant de démonstrateur fonctionnel. Ce système reposera sur un microcontrôleur programmable à bas niveau (sans abstraction de type Arduino), capable de :
 
 - Collecter des données environnementales à l’aide de capteurs simples,
