@@ -1,0 +1,59 @@
+{
+	"abstract" : true,
+	"backtrace" : 1,
+	"backtraceGraph" : 
+	{
+		"commands" : 
+		[
+			"add_library"
+		],
+		"files" : 
+		[
+			"cmake/stm32cubemx/CMakeLists.txt"
+		],
+		"nodes" : 
+		[
+			{
+				"file" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 65,
+				"parent" : 0
+			}
+		]
+	},
+	"codemodelVersion" : 
+	{
+		"major" : 2,
+		"minor" : 12
+	},
+	"id" : "stm32cubemx::@768a070a0fe75716b479",
+	"interfaceIncludes" : 
+	[
+		{
+			"path" : "C:/Users/mathi/OneDrive - Association Cesi Viacesi mail/Cours 4A/Microcontroleur/Projet Serre/Projet Serre/cmake/stm32cubemx/../../Core/Inc"
+		},
+		{
+			"path" : "C:/Users/mathi/OneDrive - Association Cesi Viacesi mail/Cours 4A/Microcontroleur/Projet Serre/Projet Serre/cmake/stm32cubemx/../../Drivers/STM32G0xx_HAL_Driver/Inc"
+		},
+		{
+			"path" : "C:/Users/mathi/OneDrive - Association Cesi Viacesi mail/Cours 4A/Microcontroleur/Projet Serre/Projet Serre/cmake/stm32cubemx/../../Drivers/STM32G0xx_HAL_Driver/Inc/Legacy"
+		},
+		{
+			"path" : "C:/Users/mathi/OneDrive - Association Cesi Viacesi mail/Cours 4A/Microcontroleur/Projet Serre/Projet Serre/cmake/stm32cubemx/../../Drivers/CMSIS/Device/ST/STM32G0xx/Include"
+		},
+		{
+			"path" : "C:/Users/mathi/OneDrive - Association Cesi Viacesi mail/Cours 4A/Microcontroleur/Projet Serre/Projet Serre/cmake/stm32cubemx/../../Drivers/CMSIS/Include"
+		}
+	],
+	"name" : "stm32cubemx",
+	"paths" : 
+	{
+		"build" : "cmake/stm32cubemx",
+		"source" : "cmake/stm32cubemx"
+	},
+	"sources" : [],
+	"type" : "INTERFACE_LIBRARY"
+}
