@@ -91,7 +91,7 @@ int main(void)
   MX_GPIO_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-  Terminal_Send("\r\nLED LD3: PC6, clignotement toutes les 500 ms\r\n");
+  Terminal_Send("\r\nLED LD3: PC6, changement d'etat toutes les 200 ms\r\n");
 
   /* USER CODE END 2 */
 
@@ -103,7 +103,7 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     HAL_GPIO_TogglePin(LD3_GPIO_Port, LD3_Pin);
-    HAL_Delay(500);
+    HAL_Delay(2000);
   }
   /* USER CODE END 3 */
 }

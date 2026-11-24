@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("binary", "flash")]
+    [ValidateSet("binary", "flash", "deploy")]
     [string]$Action
 )
 
@@ -62,6 +62,27 @@ function Find-ToolchainExecutable {
     throw "Impossible de trouver $Name. Configurez le toolchain ARM GNU ou verifiez l'installation STM32Cube."
 }
 
+function Find-ArmCompiler {
+    $fromPath = Find-CommandPath "arm-none-eabi-gcc.exe"
+    if ($fromPath) {
+        return $fromPath
+    }
+
+    $root = Join-Path $env:LOCALAPPDATA "stm32cube\bundles\gnu-tools-for-stm32"
+    if (Test-Path -LiteralPath $root) {
+        $candidate = Get-ChildItem -LiteralPath $root -Directory |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName "bin\arm-none-eabi-gcc.exe" } |
+            Where-Object { Test-Path -LiteralPath $_ } |
+            Select-Object -First 1
+        if ($candidate) {
+            return $candidate
+        }
+    }
+
+    throw "Impossible de trouver arm-none-eabi-gcc.exe. Installez GNU Tools for STM32."
+}
+
 function Find-Programmer {
     $name = "STM32_Programmer_CLI.exe"
     $fromPath = Find-CommandPath $name
@@ -97,7 +118,22 @@ function Find-Programmer {
     throw "Impossible de trouver $name. Installez STM32CubeProgrammer ou ajoutez-le au PATH."
 }
 
-if ($Action -eq "binary") {
+if ($Action -eq "deploy") {
+    $compiler = Find-ArmCompiler
+    $env:PATH = "$(Split-Path -Parent $compiler);$env:PATH"
+
+    & cmake --preset Debug
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+
+    & cmake --build --preset Debug
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+}
+
+if ($Action -eq "binary" -or $Action -eq "deploy") {
     if (-not (Test-Path -LiteralPath $elfPath)) {
         throw "Fichier ELF introuvable : $elfPath. La compilation a-t-elle reussi ?"
     }
@@ -109,7 +145,8 @@ if ($Action -eq "binary") {
     }
     Write-Output "Fichier BIN cree : $binPath"
 }
-else {
+
+if ($Action -eq "flash" -or $Action -eq "deploy") {
     if (-not (Test-Path -LiteralPath $binPath)) {
         throw "Fichier BIN introuvable : $binPath. La creation du binaire a-t-elle reussi ?"
     }
