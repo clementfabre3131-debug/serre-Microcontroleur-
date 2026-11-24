@@ -104,13 +104,8 @@ ProjectManager.MainLocation=Core/Src
 ProjectManager.NoMain=false
 ProjectManager.PreviousToolchain=
 ProjectManager.ProjectBuild=false
-<<<<<<<< HEAD:test--serreMaison.ioc
 ProjectManager.ProjectFileName=test--serreMaison.ioc
 ProjectManager.ProjectName=test--serreMaison
-========
-ProjectManager.ProjectFileName=Projet-Serre.ioc
-ProjectManager.ProjectName=Projet-Serre
->>>>>>>> e896e8c4a25127d36643ab4b5b1b39ef9750ddf8:Projet-Serre.ioc
 ProjectManager.ProjectStructure=
 ProjectManager.RegisterCallBack=
 ProjectManager.StackSize=0x400
