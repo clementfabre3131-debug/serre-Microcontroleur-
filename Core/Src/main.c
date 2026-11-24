@@ -91,8 +91,7 @@ int main(void)
   MX_GPIO_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-  HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_SET);
-  Terminal_Send("\r\nLED LD3: PC6, LED allumee en permanence\r\n");
+  Terminal_Send("\r\nLED LD3: PC6, clignotement toutes les 500 ms\r\n");
 
   /* USER CODE END 2 */
 
@@ -103,6 +102,8 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    HAL_GPIO_TogglePin(LD3_GPIO_Port, LD3_Pin);
+    HAL_Delay(500);
   }
   /* USER CODE END 3 */
 }
