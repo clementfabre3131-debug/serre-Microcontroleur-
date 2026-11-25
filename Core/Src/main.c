@@ -100,6 +100,18 @@ int main(void)
   {
     Error_Handler();
   }
+
+  if (Temp_Init(&htemp, &hadc1, ADC_CHANNEL_0, &huart2) != TEMP_OK)
+  {
+      Error_Handler();
+  }
+
+  /* Renseigner la tension 3V3 mesurée au multimètre (ex: 3310.0f mV) */
+  Temp_SetVref(&htemp, 3300.0f);
+
+  /* Appliquer l'étalonnage (ex: gain = 1.0f, offset = T_reelle - T_mesuree) */
+  Temp_SetCalibration(&htemp, 1.0f, 4.80f);
+
   /* USER CODE END 2 */
 
   /* Infinite loop */

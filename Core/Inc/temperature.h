@@ -31,12 +31,19 @@ typedef enum {
 
 // Configuration de l'état du capteur
 typedef struct {
-    ADC_HandleTypeDef  *hadc;         // <-- Pointeur vers le handle ADC (ex: &hadc1)
-    uint32_t            adc_channel;  // <-- Canal ADC (ex: ADC_CHANNEL_0)
-    UART_HandleTypeDef *huart;        // <-- Pointeur vers le handle UART terminal (ex: &huart2)
-    float               vref_mv;      // <-- Tension de référence ADC en mV (3300.0f par défaut)
-    uint16_t            nb_samples;   // <-- Nombre d'échantillons pour le moyennage
+    ADC_HandleTypeDef  *hadc;         /**< Pointeur vers le handle ADC (ex: &hadc1) */
+    uint32_t            adc_channel;  /**< Canal ADC (ex: ADC_CHANNEL_0) */
+    UART_HandleTypeDef *huart;        /**< Pointeur vers le handle UART terminal (ex: &huart2) */
+    float               vref_mv;      /**< Tension de référence ADC réelle en mV */
+    uint16_t            nb_samples;   /**< Nombre d'échantillons pour le moyennage */
+    float               cal_gain;     /**< Coefficient de pente (1.0f par défaut) */
+    float               cal_offset_c; /**< Décalage d'étalonnage en °C (0.0f par défaut) */
 } Temp_HandleTypeDef;
+
+Temp_StatusTypeDef Temp_SetVref(Temp_HandleTypeDef *htemp, float vref_mv);
+Temp_StatusTypeDef Temp_SetCalibration(Temp_HandleTypeDef *htemp,
+                                       float gain,
+                                       float offset_c);
 
 
 // Résultats d'une acquisition de température

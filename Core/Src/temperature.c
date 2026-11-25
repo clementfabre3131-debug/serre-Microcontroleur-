@@ -51,6 +51,8 @@ Temp_StatusTypeDef Temp_Init(Temp_HandleTypeDef *htemp,
     htemp->huart       = huart;
     htemp->vref_mv     = TEMP_DEFAULT_VREF_MV;
     htemp->nb_samples  = TEMP_DEFAULT_NB_SAMPLES;
+    htemp->cal_gain     = 1.0f;
+    htemp->cal_offset_c = 0.0f;
 
     // Calibration matérielle de l'ADC
     if (HAL_ADCEx_Calibration_Start(htemp->hadc) != HAL_OK) {
@@ -59,6 +61,30 @@ Temp_StatusTypeDef Temp_Init(Temp_HandleTypeDef *htemp,
 
     return Temp_SelectChannel(htemp);
 }
+
+Temp_StatusTypeDef Temp_SetVref(Temp_HandleTypeDef *htemp, float vref_mv)
+{
+    if ((htemp == NULL) || (vref_mv < 1800.0f) || (vref_mv > 3600.0f)) {
+        return TEMP_ERR_PARAM;
+    }
+
+    htemp->vref_mv = vref_mv;
+    return TEMP_OK;
+}
+
+Temp_StatusTypeDef Temp_SetCalibration(Temp_HandleTypeDef *htemp,
+                                       float gain,
+                                       float offset_c)
+{
+    if ((htemp == NULL) || (gain <= 0.0f)) {
+        return TEMP_ERR_PARAM;
+    }
+
+    htemp->cal_gain     = gain;
+    htemp->cal_offset_c = offset_c;
+    return TEMP_OK;
+}
+
 
 float Temp_ConvertMvToCelsius(float voltage_mv)
 {
@@ -104,7 +130,8 @@ Temp_StatusTypeDef Temp_Read(Temp_HandleTypeDef *htemp, Temp_DataTypeDef *data)
 
     data->raw_adc       = (uint16_t)(adc_sum / samples);
     data->voltage_mv    = ((float)data->raw_adc * htemp->vref_mv) / TEMP_ADC_MAX_VALUE;
-    data->temperature_c = Temp_ConvertMvToCelsius(data->voltage_mv);
+    float raw_temp_c    = Temp_ConvertMvToCelsius(data->voltage_mv);
+    data->temperature_c = (raw_temp_c * htemp->cal_gain) + htemp->cal_offset_c;
 
     // Vérification matérielle (capteur débranché ou court-circuité)
     if ((data->voltage_mv < TEMP_TMP235_VMIN_MV) || (data->voltage_mv > TEMP_TMP235_VMAX_MV)) {
