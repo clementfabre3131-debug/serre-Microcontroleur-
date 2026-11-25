@@ -22,8 +22,7 @@ void Humidite_Lire(ADC_HandleTypeDef *hadc, uint32_t *valeur_brute, uint8_t *pou
                 pct = 100;
             }
             else {
-                pct = (100U * (HUMIDITE_VAL_AIR - *valeur_brute))
-                      / (HUMIDITE_VAL_AIR - HUMIDITE_VAL_EAU);
+                pct = (100U * (HUMIDITE_VAL_AIR - *valeur_brute)) / (HUMIDITE_VAL_AIR - HUMIDITE_VAL_EAU);
             }
             *pourcentage = (uint8_t)pct;
         }
