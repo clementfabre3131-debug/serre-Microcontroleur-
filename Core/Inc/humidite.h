@@ -8,6 +8,6 @@
 #define HUMIDITE_VAL_EAU    1200U
 
 void Humidite_Initialiser(ADC_HandleTypeDef *hadc);
-float Humidite_LirePourcentage(ADC_HandleTypeDef *hadc);
+void Humidite_Lire(ADC_HandleTypeDef *hadc, uint32_t *valeur_brute, uint8_t *pourcentage);
 
 #endif

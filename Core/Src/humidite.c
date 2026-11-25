@@ -5,30 +5,29 @@ void Humidite_Initialiser(ADC_HandleTypeDef *hadc)
     HAL_ADCEx_Calibration_Start(hadc);
 }
 
-float Humidite_LirePourcentage(ADC_HandleTypeDef *hadc)
+void Humidite_Lire(ADC_HandleTypeDef *hadc, uint32_t *valeur_brute, uint8_t *pourcentage)
 {
-    uint32_t valeur_brute = 0;
-    float pourcentage = 0.0f;
+    uint32_t pct = 0;
 
     if (HAL_ADC_Start(hadc) == HAL_OK)
     {
         if (HAL_ADC_PollForConversion(hadc, 10) == HAL_OK)
         {
-            valeur_brute = HAL_ADC_GetValue(hadc);
+            *valeur_brute = HAL_ADC_GetValue(hadc);
 
-            if (valeur_brute >= HUMIDITE_VAL_AIR) {
-                pourcentage = 0.0f;
+            if (*valeur_brute >= HUMIDITE_VAL_AIR) {
+                pct = 0;
             }
-            else if (valeur_brute <= HUMIDITE_VAL_EAU) {
-                pourcentage = 100.0f;
+            else if (*valeur_brute <= HUMIDITE_VAL_EAU) {
+                pct = 100;
             }
             else {
-                pourcentage = 100.0f * (float)(HUMIDITE_VAL_AIR - valeur_brute)
-                                     / (float)(HUMIDITE_VAL_AIR - HUMIDITE_VAL_EAU);
+                pct = (100U * (HUMIDITE_VAL_AIR - *valeur_brute))
+                      / (HUMIDITE_VAL_AIR - HUMIDITE_VAL_EAU);
             }
+            *pourcentage = (uint8_t)pct;
         }
+
         HAL_ADC_Stop(hadc);
     }
-
-    return pourcentage;
 }
