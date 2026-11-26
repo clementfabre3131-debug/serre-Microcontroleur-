@@ -22,6 +22,10 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "temperature.h"
+#include "ventilo.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,6 +51,7 @@ UART_HandleTypeDef huart2;
 /* USER CODE BEGIN PV */
 Temp_HandleTypeDef htemp;
 Temp_DataTypeDef   temp_data;
+Ventilo_HandleTypeDef hventilo;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -111,7 +116,10 @@ int main(void)
 
   /* Appliquer l'étalonnage (ex: gain = 1.0f, offset = T_reelle - T_mesuree) */
   Temp_SetCalibration(&htemp, 1.0f, 4.80f);
+  Ventilo_Initialiser(&hventilo);
 
+  const char *accueil = "\r\n--- Test Preliminaire Ventilateur ---\r\n";
+  HAL_UART_Transmit(&huart2, (uint8_t *)accueil, strlen(accueil), 100);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -139,6 +147,40 @@ int main(void)
     }
 
     HAL_Delay(1000);
+    const char *question = "Quelle temperature fait-il ? (ex: 20 ou 23) : ";
+    HAL_UART_Transmit(&huart2, (uint8_t *)question, strlen(question), 100);
+
+    char saisie[3] = {0};
+    uint8_t idx = 0;
+    uint8_t ch = 0;
+
+    __HAL_UART_CLEAR_OREFLAG(&huart2);
+
+    /* Lit exactement 2 chiffres (ex: "20" ou "23") sans attendre Entree */
+    while (idx < 2U)
+    {
+      if (HAL_UART_Receive(&huart2, &ch, 1, HAL_MAX_DELAY) == HAL_OK)
+      {
+        if (ch >= '0' && ch <= '9')
+        {
+          saisie[idx++] = (char)ch;
+          HAL_UART_Transmit(&huart2, &ch, 1, 10);
+        }
+      }
+    }
+
+    const char *retour_ligne = "\r\n";
+    HAL_UART_Transmit(&huart2, (uint8_t *)retour_ligne, 2, 10);
+
+    float temp_simulee = strtof(saisie, NULL);
+    uint8_t etat = Ventilo_MettreAJour(&hventilo, temp_simulee);
+
+    char reponse[64];
+    int temp_entiere = (int)temp_simulee;
+    int len = snprintf(reponse, sizeof(reponse),
+                       "Temperature saisie : %d C -> Ventilo : %s\r\n\r\n",
+                       temp_entiere, etat ? "ON (Demarre)" : "OFF (Arrete)");
+    HAL_UART_Transmit(&huart2, (uint8_t *)reponse, (uint16_t)len, 100);
   }
   /* USER CODE END 3 */
 }
@@ -294,9 +336,13 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_RESET);
 
   /*Configure GPIO pin : T_NRST_Pin */
   GPIO_InitStruct.Pin = T_NRST_Pin;
@@ -310,6 +356,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LD3_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : PB7 */
+  GPIO_InitStruct.Pin = GPIO_PIN_7;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
