@@ -22,6 +22,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "pompe.h"
+#include <stdio.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -45,7 +47,7 @@ ADC_HandleTypeDef hadc1;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-
+static Pompe_Handle_t hpompe;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -54,15 +56,23 @@ static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_ADC1_Init(void);
 /* USER CODE BEGIN PFP */
-static void Terminal_Send(const char *message);
-
-static Pompe_Handle_t hpompe;
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+static void UART_LogEtat(float hum_pct)
+{
+    char msg[96];
+    int len = snprintf(msg, sizeof(msg),
+                       "Humidite: %d%% | Mode: %s | Pompe: %s\r\n",
+                       (int)hum_pct,
+                       (Pompe_GetMode(&hpompe) == POMPE_MODE_AUTO) ? "AUTO" : "MANUEL",
+                       Pompe_EstActive(&hpompe) ? "ON" : "OFF");
+    if (len > 0) {
+        HAL_UART_Transmit(&huart2, (uint8_t *)msg, (uint16_t)len, 100);
+    }
+}
 /* USER CODE END 0 */
 
 /**
@@ -73,35 +83,6 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
-
-  HAL_Init();
-  SystemClock_Config();
-  MX_GPIO_Init();
-
-  /* Initialisation : IN1 = PB0, IN2 = PB1, ENA laissé avec cavalier (NULL) */
-  Pompe_Init(&hpompe, GPIOB, GPIO_PIN_0, GPIOB, GPIO_PIN_1, NULL, 0);
-
-  /* Ajustement éventuel des seuils (ex : ON <= 35 %, OFF >= 50 %) */
-  Pompe_SetSeuils(&hpompe, 35.0f, 50.0f);
-
-  while (1)
-  {
-      /* Exemple : valeur d'humidité (%) issue de votre module capteur ADC */
-      float humidite_sol_pct = 28.0f;
-
-      /* En mode AUTO, pilote automatiquement la pompe en ON/OFF */
-      Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
-
-      /* Exemple de bascule manuelle (depuis un bouton ou une commande UART) :
-        * Pompe_SetMode(&hpompe, POMPE_MODE_MANUEL);
-        * Pompe_Basculer(&hpompe);
-        */
-
-      HAL_Delay(200);
-  }
-
-
 
   /* USER CODE END 1 */
 
@@ -126,8 +107,17 @@ int main(void)
   MX_USART2_UART_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
-  Terminal_Send("\r\nLED LD3: PC6, changement d'etat toutes les 200 ms\r\n");
+  float humidite_sol_pct = 40.0f;
+  uint8_t rx_char = 0;
+  int valeur_en_cours = -1;
 
+  Pompe_Init(&hpompe, GPIOB, GPIO_PIN_0, GPIOB, GPIO_PIN_1, NULL, 0);
+  Pompe_SetSeuils(&hpompe, 35.0f, 50.0f);
+
+  const char *banner = "\r\n--- Test Pompage ---\r\n"
+                       "Commandes: 0-100 + Entree (ou Espace) | '+' / '-' | 'm' (AUTO/MAN) | 'o' (ON/OFF)\r\n";
+  HAL_UART_Transmit(&huart2, (uint8_t *)banner, (uint16_t)strlen(banner), 100);
+  UART_LogEtat(humidite_sol_pct);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -137,8 +127,66 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    HAL_GPIO_TogglePin(LD3_GPIO_Port, LD3_Pin);
-    HAL_Delay(20);
+    if (__HAL_UART_GET_FLAG(&huart2, UART_FLAG_ORE))
+    {
+        __HAL_UART_CLEAR_OREFLAG(&huart2);
+    }
+
+    if (HAL_UART_Receive(&huart2, &rx_char, 1, 50) == HAL_OK)
+    {
+        if (rx_char >= '0' && rx_char <= '9')
+        {
+            if (valeur_en_cours < 0) {
+                valeur_en_cours = 0;
+            }
+            valeur_en_cours = valeur_en_cours * 10 + (rx_char - '0');
+            if (valeur_en_cours > 100) {
+                valeur_en_cours = 100;
+            }
+        }
+        else if (rx_char == '\r' || rx_char == '\n' || rx_char == ' ')
+        {
+            if (valeur_en_cours >= 0) {
+                humidite_sol_pct = (float)valeur_en_cours;
+                valeur_en_cours = -1;
+                Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
+                UART_LogEtat(humidite_sol_pct);
+            }
+        }
+        else if (rx_char == '+')
+        {
+            valeur_en_cours = -1;
+            humidite_sol_pct += 5.0f;
+            if (humidite_sol_pct > 100.0f) humidite_sol_pct = 100.0f;
+            Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
+            UART_LogEtat(humidite_sol_pct);
+        }
+        else if (rx_char == '-')
+        {
+            valeur_en_cours = -1;
+            humidite_sol_pct -= 5.0f;
+            if (humidite_sol_pct < 0.0f) humidite_sol_pct = 0.0f;
+            Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
+            UART_LogEtat(humidite_sol_pct);
+        }
+        else if (rx_char == 'm' || rx_char == 'M')
+        {
+            valeur_en_cours = -1;
+            Pompe_Mode_t nouveau = (Pompe_GetMode(&hpompe) == POMPE_MODE_AUTO)
+                                   ? POMPE_MODE_MANUEL : POMPE_MODE_AUTO;
+            Pompe_SetMode(&hpompe, nouveau);
+            Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
+            UART_LogEtat(humidite_sol_pct);
+        }
+        else if (rx_char == 'o' || rx_char == 'O')
+        {
+            valeur_en_cours = -1;
+            if (Pompe_GetMode(&hpompe) == POMPE_MODE_MANUEL) {
+                Pompe_Basculer(&hpompe);
+            }
+            UART_LogEtat(humidite_sol_pct);
+        }
+    }
   }
   /* USER CODE END 3 */
 }
@@ -328,20 +376,6 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-static void Terminal_Send(const char *message)
-{
-  uint16_t length = 0U;
-
-  while (message[length] != '\0')
-  {
-    length++;
-  }
-
-  if (HAL_UART_Transmit(&huart2, (uint8_t *)message, length, HAL_MAX_DELAY) != HAL_OK)
-  {
-    Error_Handler();
-  }
-}
 
 /* USER CODE END 4 */
 
