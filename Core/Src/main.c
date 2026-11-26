@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : Test continu du ventilateur sur D4 (PB7)
+  * @brief          : Main program body
   ******************************************************************************
   * @attention
   *
@@ -21,7 +21,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "ventilo.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -40,14 +43,16 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-
+Ventilo_HandleTypeDef hventilo;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
+static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -86,10 +91,12 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-  /* Active D4 (PB7) en permanence et allume la LED verte LD3 pour confirmer */
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_SET);
-  HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_SET);
+  Ventilo_Initialiser(&hventilo);
+
+  const char *accueil = "\r\n--- Test Preliminaire Ventilateur ---\r\n";
+  HAL_UART_Transmit(&huart2, (uint8_t *)accueil, strlen(accueil), 100);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -99,6 +106,40 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    const char *question = "Quelle temperature fait-il ? (ex: 20 ou 23) : ";
+    HAL_UART_Transmit(&huart2, (uint8_t *)question, strlen(question), 100);
+
+    char saisie[3] = {0};
+    uint8_t idx = 0;
+    uint8_t ch = 0;
+
+    __HAL_UART_CLEAR_OREFLAG(&huart2);
+
+    /* Lit exactement 2 chiffres (ex: "20" ou "23") sans attendre Entree */
+    while (idx < 2U)
+    {
+      if (HAL_UART_Receive(&huart2, &ch, 1, HAL_MAX_DELAY) == HAL_OK)
+      {
+        if (ch >= '0' && ch <= '9')
+        {
+          saisie[idx++] = (char)ch;
+          HAL_UART_Transmit(&huart2, &ch, 1, 10);
+        }
+      }
+    }
+
+    const char *retour_ligne = "\r\n";
+    HAL_UART_Transmit(&huart2, (uint8_t *)retour_ligne, 2, 10);
+
+    float temp_simulee = strtof(saisie, NULL);
+    uint8_t etat = Ventilo_MettreAJour(&hventilo, temp_simulee);
+
+    char reponse[64];
+    int temp_entiere = (int)temp_simulee;
+    int len = snprintf(reponse, sizeof(reponse),
+                       "Temperature saisie : %d C -> Ventilo : %s\r\n\r\n",
+                       temp_entiere, etat ? "ON (Demarre)" : "OFF (Arrete)");
+    HAL_UART_Transmit(&huart2, (uint8_t *)reponse, (uint16_t)len, 100);
   }
   /* USER CODE END 3 */
 }
@@ -117,7 +158,7 @@ void SystemClock_Config(void)
   HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1);
 
   /** Initializes the RCC Oscillators according to the specified parameters
-  * in the RCC_OscInitStruct structure.
+  * in the RCC_OscInitTypeDef structure.
   */
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
   RCC_OscInitStruct.HSIState = RCC_HSI_ON;
@@ -141,6 +182,42 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 115200;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart2.Init.ClockPrescaler = UART_PRESCALER_DIV1;
+  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
 }
 
 /**
