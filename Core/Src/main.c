@@ -21,7 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "pompe.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -56,6 +56,8 @@ static void MX_ADC1_Init(void);
 /* USER CODE BEGIN PFP */
 static void Terminal_Send(const char *message);
 
+static Pompe_Handle_t hpompe;
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -71,6 +73,35 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+
+
+  HAL_Init();
+  SystemClock_Config();
+  MX_GPIO_Init();
+
+  /* Initialisation : IN1 = PB0, IN2 = PB1, ENA laissé avec cavalier (NULL) */
+  Pompe_Init(&hpompe, GPIOB, GPIO_PIN_0, GPIOB, GPIO_PIN_1, NULL, 0);
+
+  /* Ajustement éventuel des seuils (ex : ON <= 35 %, OFF >= 50 %) */
+  Pompe_SetSeuils(&hpompe, 35.0f, 50.0f);
+
+  while (1)
+  {
+      /* Exemple : valeur d'humidité (%) issue de votre module capteur ADC */
+      float humidite_sol_pct = 28.0f;
+
+      /* En mode AUTO, pilote automatiquement la pompe en ON/OFF */
+      Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
+
+      /* Exemple de bascule manuelle (depuis un bouton ou une commande UART) :
+        * Pompe_SetMode(&hpompe, POMPE_MODE_MANUEL);
+        * Pompe_Basculer(&hpompe);
+        */
+
+      HAL_Delay(200);
+  }
+
+
 
   /* USER CODE END 1 */
 
@@ -228,7 +259,7 @@ static void MX_USART2_UART_Init(void)
   /* USER CODE END USART2_Init 1 */
   huart2.Instance = USART2;
   huart2.Init.BaudRate = 115200;
-  huart2.Init.WordLength = UART_WORDLENGTH_7B;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
   huart2.Init.StopBits = UART_STOPBITS_1;
   huart2.Init.Parity = UART_PARITY_NONE;
   huart2.Init.Mode = UART_MODE_TX_RX;
@@ -263,6 +294,10 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_7, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_RESET);
@@ -272,6 +307,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(T_NRST_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : PB0 PB1 PB7 */
+  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_7;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /*Configure GPIO pin : LD3_Pin */
   GPIO_InitStruct.Pin = LD3_Pin;
