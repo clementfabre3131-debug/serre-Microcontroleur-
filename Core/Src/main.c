@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : Main program body
+  * @brief          : Pilotage automatique du ventilateur selon la temperature TMP235
   ******************************************************************************
   * @attention
   *
@@ -24,8 +24,6 @@
 #include "temperature.h"
 #include "ventilo.h"
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -49,8 +47,8 @@ ADC_HandleTypeDef hadc1;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-Temp_HandleTypeDef htemp;
-Temp_DataTypeDef   temp_data;
+Temp_HandleTypeDef    htemp;
+Temp_DataTypeDef      temp_data;
 Ventilo_HandleTypeDef hventilo;
 /* USER CODE END PV */
 
@@ -100,26 +98,14 @@ int main(void)
   MX_USART2_UART_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
-  /* Adapter ADC_CHANNEL_0 si le TMP235 est câble sur une autre entree ADC */
   if (Temp_Init(&htemp, &hadc1, ADC_CHANNEL_0, &huart2) != TEMP_OK)
   {
     Error_Handler();
   }
 
-  if (Temp_Init(&htemp, &hadc1, ADC_CHANNEL_0, &huart2) != TEMP_OK)
-  {
-      Error_Handler();
-  }
+  
 
-  /* Renseigner la tension 3V3 mesurée au multimètre (ex: 3310.0f mV) */
-  Temp_SetVref(&htemp, 3300.0f);
-
-  /* Appliquer l'étalonnage (ex: gain = 1.0f, offset = T_reelle - T_mesuree) */
-  Temp_SetCalibration(&htemp, 1.0f, 4.80f);
   Ventilo_Initialiser(&hventilo);
-
-  const char *accueil = "\r\n--- Test Preliminaire Ventilateur ---\r\n";
-  HAL_UART_Transmit(&huart2, (uint8_t *)accueil, strlen(accueil), 100);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -133,54 +119,28 @@ int main(void)
 
     if (status == TEMP_OK)
     {
+      uint8_t etat_ventilo = Ventilo_MettreAJour(&hventilo, temp_data.temperature_c);
+
       Temp_PrintTerminal(&htemp, &temp_data);
+
+      char msg_ventilo[32];
+      int len = snprintf(msg_ventilo, sizeof(msg_ventilo), "Ventilo : %s\r\n\r\n", etat_ventilo ? "ON" : "OFF");
+      HAL_UART_Transmit(&huart2, (uint8_t *)msg_ventilo, (uint16_t)len, TEMP_UART_TIMEOUT_MS);
     }
     else if (status == TEMP_ERR_OUT_OF_RANGE)
     {
-      static const char warn_msg[] = "[WARN] Capteur TMP235 hors plage\r\n";
+      Ventilo_MettreAJour(&hventilo, 0.0f);
+      static const char warn_msg[] = "[WARN] Capteur TMP235 hors plage\r\n\r\n";
       HAL_UART_Transmit(&huart2, (uint8_t *)warn_msg, sizeof(warn_msg) - 1U, TEMP_UART_TIMEOUT_MS);
     }
     else
     {
-      static const char err_msg[] = "[ERR] Echec lecture ADC\r\n";
+      Ventilo_MettreAJour(&hventilo, 0.0f);
+      static const char err_msg[] = "[ERR] Echec lecture ADC\r\n\r\n";
       HAL_UART_Transmit(&huart2, (uint8_t *)err_msg, sizeof(err_msg) - 1U, TEMP_UART_TIMEOUT_MS);
     }
 
     HAL_Delay(1000);
-    const char *question = "Quelle temperature fait-il ? (ex: 20 ou 23) : ";
-    HAL_UART_Transmit(&huart2, (uint8_t *)question, strlen(question), 100);
-
-    char saisie[3] = {0};
-    uint8_t idx = 0;
-    uint8_t ch = 0;
-
-    __HAL_UART_CLEAR_OREFLAG(&huart2);
-
-    /* Lit exactement 2 chiffres (ex: "20" ou "23") sans attendre Entree */
-    while (idx < 2U)
-    {
-      if (HAL_UART_Receive(&huart2, &ch, 1, HAL_MAX_DELAY) == HAL_OK)
-      {
-        if (ch >= '0' && ch <= '9')
-        {
-          saisie[idx++] = (char)ch;
-          HAL_UART_Transmit(&huart2, &ch, 1, 10);
-        }
-      }
-    }
-
-    const char *retour_ligne = "\r\n";
-    HAL_UART_Transmit(&huart2, (uint8_t *)retour_ligne, 2, 10);
-
-    float temp_simulee = strtof(saisie, NULL);
-    uint8_t etat = Ventilo_MettreAJour(&hventilo, temp_simulee);
-
-    char reponse[64];
-    int temp_entiere = (int)temp_simulee;
-    int len = snprintf(reponse, sizeof(reponse),
-                       "Temperature saisie : %d C -> Ventilo : %s\r\n\r\n",
-                       temp_entiere, etat ? "ON (Demarre)" : "OFF (Arrete)");
-    HAL_UART_Transmit(&huart2, (uint8_t *)reponse, (uint16_t)len, 100);
   }
   /* USER CODE END 3 */
 }
@@ -260,8 +220,8 @@ static void MX_ADC1_Init(void)
   hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
   hadc1.Init.DMAContinuousRequests = DISABLE;
   hadc1.Init.Overrun = ADC_OVR_DATA_PRESERVED;
-  hadc1.Init.SamplingTimeCommon1 = ADC_SAMPLETIME_1CYCLE_5;
-  hadc1.Init.SamplingTimeCommon2 = ADC_SAMPLETIME_1CYCLE_5;
+  hadc1.Init.SamplingTimeCommon1 = ADC_SAMPLETIME_160CYCLES_5;
+  hadc1.Init.SamplingTimeCommon2 = ADC_SAMPLETIME_160CYCLES_5;
   hadc1.Init.OversamplingMode = DISABLE;
   hadc1.Init.TriggerFrequencyMode = ADC_TRIGGER_FREQ_HIGH;
   if (HAL_ADC_Init(&hadc1) != HAL_OK)
