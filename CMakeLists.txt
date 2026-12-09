@@ -45,6 +45,9 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
+    Core/Src/temperature.c
+    Core/Src/ventilo.c
+    Core/Src/boutons.c
     Core/Src/pompe.c
     Core/Src/humidite.c
 )
@@ -75,7 +78,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 
     # Add user defined libraries
 )
-)
+
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here

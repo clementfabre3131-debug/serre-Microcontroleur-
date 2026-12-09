@@ -2,17 +2,7 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : Pilotage automatique et manuel (ventilateur et pompe)
-  ******************************************************************************
-  * @attention
-  *
-  * Copyright (c) 2026 STMicroelectronics.
-  * All rights reserved.
-  *
-  * This software is licensed under terms that can be found in the LICENSE file
-  * in the root directory of this software component.
-  * If no LICENSE file comes with this software, it is provided AS-IS.
-  *
+  * @brief          : Serre intelligente - Mode Automatique et Mode Manuel
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -21,11 +11,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "pompe.h"
-#include "humidite.h"
 #include "temperature.h"
 #include "ventilo.h"
 #include "boutons.h"
+#include "pompe.h"
+#include "humidite.h"
 #include <stdio.h>
 #include <string.h>
 /* USER CODE END Includes */
@@ -37,9 +27,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define PORT_POMPE       GPIOB
-#define PIN_POMPE        GPIO_PIN_6
-#define DELAI_MESURE_MS  1000
+#define CANAL_TEMP      ADC_CHANNEL_0   /* PA0 (A0) */
+#define CANAL_HUMIDITE  ADC_CHANNEL_4   /* PA4 (A2) */
+#define DELAI_MESURE    1000            /* 1000 ms = 1 seconde */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -53,18 +43,14 @@ ADC_HandleTypeDef hadc1;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-static Pompe_Handle_t hpompe;
-static char message[96];
-static uint32_t valeur_brute = 0;
-static uint8_t humidite = 0;
-Temp_HandleTypeDef    htemp;
-Temp_DataTypeDef      temp_data;
-Ventilo_HandleTypeDef hventilo;
+Temp_HandleTypeDef    capteur_temp;
+Temp_DataTypeDef      mesure_temp;
+Ventilo_HandleTypeDef ventilateur;
+Pompe_Handle_t        pompe;
 
-int mode_manuel = 0;               /* 0 = mode auto, 1 = mode manuel */
-int etat_ventilo_manuel = 0;       /* 0 = OFF, 1 = ON */
-int etat_pompe_manuel = 0;         /* 0 = OFF, 1 = ON */
-uint32_t temps_derniere_mesure = 0;
+int mode_manuel = 0;            /* 0 = Automatique, 1 = Manuel */
+int ventilo_manuel_allume = 0;  /* 0 = Eteint, 1 = Allume */
+uint32_t dernier_temps = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -78,26 +64,41 @@ static void MX_ADC1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+/* Envoie un texte simple sur le terminal */
 void envoyer_texte(char *texte)
 {
-  HAL_UART_Transmit(&huart2, (uint8_t *)texte, strlen(texte), TEMP_UART_TIMEOUT_MS);
+  HAL_UART_Transmit(&huart2, (uint8_t *)texte, strlen(texte), 100);
 }
 
+/* Change le capteur lu par l'ADC (temperature ou humidite) */
+void choisir_capteur_adc(uint32_t canal)
+{
+  ADC_ChannelConfTypeDef config = {0};
+
+  hadc1.Instance->CHSELR = 0;
+  config.Channel = canal;
+  config.Rank = ADC_REGULAR_RANK_1;
+  config.SamplingTime = ADC_SAMPLINGTIME_COMMON_1;
+  HAL_ADC_ConfigChannel(&hadc1, &config);
+}
+
+/* Coupe le ventilateur et la pompe */
 void tout_arreter(void)
 {
   HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(PORT_POMPE, PIN_POMPE, GPIO_PIN_RESET);
-  hventilo.est_actif = 0;
-  etat_ventilo_manuel = 0;
-  etat_pompe_manuel = 0;
+  ventilateur.est_actif = 0;
+  ventilo_manuel_allume = 0;
+  Pompe_Eteindre(&pompe);
 }
 
+/* Affiche les commandes du mode manuel */
 void afficher_menu_manuel(void)
 {
   envoyer_texte("\r\n=== MODE MANUEL ===\r\n");
-  envoyer_texte("Tapez 1 : Allumer / Eteindre le VENTILATEUR\r\n");
-  envoyer_texte("Tapez 2 : Allumer / Eteindre la POMPE\r\n");
-  envoyer_texte("Tapez 0 : Tout arreter\r\n");
+  envoyer_texte("1 : Allumer / Eteindre le VENTILATEUR\r\n");
+  envoyer_texte("2 : Allumer / Eteindre la POMPE\r\n");
+  envoyer_texte("0 : Tout arreter\r\n");
   envoyer_texte("(Rappuyez sur le bouton MANUEL pour revenir en AUTO)\r\n> ");
 }
 /* USER CODE END 0 */
@@ -108,47 +109,43 @@ void afficher_menu_manuel(void)
   */
 int main(void)
 {
-
   /* USER CODE BEGIN 1 */
 
   /* USER CODE END 1 */
 
-  /* MCU Configuration--------------------------------------------------------*/
-
-  /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
 
   /* USER CODE BEGIN Init */
 
   /* USER CODE END Init */
 
-  /* Configure the system clock */
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
 
   /* USER CODE END SysInit */
 
-  /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_USART2_UART_Init();
   MX_ADC1_Init();
+
   /* USER CODE BEGIN 2 */
-  /* Initialisation de la pompe (mode AUTO par défaut, état OFF par sécurité) */
-  Pompe_Init(&hpompe, GPIOB, GPIO_PIN_0, GPIOB, GPIO_PIN_1, NULL, 0);
-
-  /* Seuils d'hystérésis : ON <= 35 %, OFF >= 50 % (à ajuster selon votre plante) */
-  Pompe_SetSeuils(&hpompe, 35.0f, 50.0f);
-
-  /* Calibration de l'ADC1 pour le capteur d'humidité */
-  Humidite_Initialiser(&hadc1);
-  if (Temp_Init(&htemp, &hadc1, ADC_CHANNEL_0, &huart2) != TEMP_OK)
+  if (Temp_Init(&capteur_temp, &hadc1, CANAL_TEMP, &huart2) != TEMP_OK)
   {
     Error_Handler();
   }
 
-  Ventilo_Initialiser(&hventilo);
+  Humidite_Initialiser(&hadc1);
+  Ventilo_Initialiser(&ventilateur);
+
+  /* Initialisation de la pompe sur PB0 (IN1) et PB1 (IN2) */
+  if (Pompe_Init(&pompe, GPIOB, GPIO_PIN_0, GPIOB, GPIO_PIN_1, NULL, 0) != POMPE_OK)
+  {
+    Error_Handler();
+  }
+
   tout_arreter();
+  Pompe_SetMode(&pompe, POMPE_MODE_AUTO);
   envoyer_texte("Demarrage en MODE AUTOMATIQUE\r\n");
   /* USER CODE END 2 */
 
@@ -159,128 +156,135 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    /* 1. Mesure de l'humidité réelle du sol (%) */
-    Humidite_Lire(&hadc1, &valeur_brute, &humidite);
 
-    /* 2. Régulation automatique ON/OFF de la pompe avec hystérésis */
-    Pompe_RegulerHumidite(&hpompe, (float)humidite);
-
-    /* 3. Affichage de suivi en lecture seule sur le port série */
-    int len = snprintf(message, sizeof(message),
-                       "Brut: %lu | Humidite: %u%% | Pompe: %s\r\n",
-                       (unsigned long)valeur_brute,
-                       humidite,
-                       Pompe_EstActive(&hpompe) ? "ON" : "OFF");
-    if (len > 0) {
-        HAL_UART_Transmit(&huart2, (uint8_t *)message, (uint16_t)len, 100);
-    }
-
-    HAL_Delay(1000);
-
-    /* Bouton AUTO (PB4) : repasse en mode automatique */
+    /* 1. Bouton AUTO (PB4) : force le retour en mode automatique */
     if (bouton_auto_appuye() == 1)
     {
       if (mode_manuel == 1)
       {
         tout_arreter();
         mode_manuel = 0;
+        Pompe_SetMode(&pompe, POMPE_MODE_AUTO);
         envoyer_texte("\r\n=== MODE AUTOMATIQUE ===\r\n");
       }
     }
 
-    /* Bouton MANUEL (PB5) : entre ou sort du mode manuel */
+    /* 2. Bouton MANUEL (PB5) : active ou desactive le mode manuel */
     if (bouton_manuel_appuye() == 1)
     {
       if (mode_manuel == 0)
       {
         tout_arreter();
         mode_manuel = 1;
+        Pompe_SetMode(&pompe, POMPE_MODE_MANUEL);
         afficher_menu_manuel();
       }
       else
       {
         tout_arreter();
         mode_manuel = 0;
+        Pompe_SetMode(&pompe, POMPE_MODE_AUTO);
         envoyer_texte("\r\n=== RETOUR EN MODE AUTOMATIQUE ===\r\n");
       }
     }
 
-    /* Execution selon le mode actif */
+    /* 3. Fonctionnement en MODE AUTOMATIQUE */
     if (mode_manuel == 0)
     {
-      /* Mode automatique : mesure toutes les 1000 ms sans bloquer les boutons */
-      if ((HAL_GetTick() - temps_derniere_mesure) >= DELAI_MESURE_MS)
+      /* On fait une mesure toutes les 1000 ms (1 seconde) */
+      if ((HAL_GetTick() - dernier_temps) >= DELAI_MESURE)
       {
-        temps_derniere_mesure = HAL_GetTick();
-        Temp_StatusTypeDef status = Temp_Read(&htemp, &temp_data);
+        dernier_temps = HAL_GetTick();
 
-        if (status == TEMP_OK)
+        /* --- Lecture temperature et gestion ventilateur --- */
+        choisir_capteur_adc(CANAL_TEMP);
+
+        if (Temp_Read(&capteur_temp, &mesure_temp) == TEMP_OK)
         {
-          uint8_t etat_ventilo = Ventilo_MettreAJour(&hventilo, temp_data.temperature_c);
+          int etat_ventilo = Ventilo_MettreAJour(&ventilateur, mesure_temp.temperature_c);
+          Temp_PrintTerminal(&capteur_temp, &mesure_temp);
 
-          Temp_PrintTerminal(&htemp, &temp_data);
-
-          char msg_ventilo[32];
-          int len = snprintf(msg_ventilo, sizeof(msg_ventilo), "Ventilo : %s\r\n\r\n", etat_ventilo ? "ON" : "OFF");
-          HAL_UART_Transmit(&huart2, (uint8_t *)msg_ventilo, (uint16_t)len, TEMP_UART_TIMEOUT_MS);
-        }
-        else if (status == TEMP_ERR_OUT_OF_RANGE)
-        {
-          Ventilo_MettreAJour(&hventilo, 0.0f);
-          static const char warn_msg[] = "[WARN] Capteur TMP235 hors plage\r\n\r\n";
-          HAL_UART_Transmit(&huart2, (uint8_t *)warn_msg, sizeof(warn_msg) - 1U, TEMP_UART_TIMEOUT_MS);
+          if (etat_ventilo == 1)
+          {
+            envoyer_texte("Ventilo : ON\r\n");
+          }
+          else
+          {
+            envoyer_texte("Ventilo : OFF\r\n");
+          }
         }
         else
         {
-          Ventilo_MettreAJour(&hventilo, 0.0f);
-          static const char err_msg[] = "[ERR] Echec lecture ADC\r\n\r\n";
-          HAL_UART_Transmit(&huart2, (uint8_t *)err_msg, sizeof(err_msg) - 1U, TEMP_UART_TIMEOUT_MS);
+          Ventilo_MettreAJour(&ventilateur, 0.0f);
+          envoyer_texte("Erreur capteur temperature\r\n");
+        }
+
+        /* --- Lecture humidite et gestion pompe --- */
+        uint32_t valeur_brute = 0;
+        uint8_t humidite_pct = 0;
+        char message_hum[50];
+
+        choisir_capteur_adc(CANAL_HUMIDITE);
+        Humidite_Lire(&hadc1, &valeur_brute, &humidite_pct);
+        Pompe_RegulerHumidite(&pompe, (float)humidite_pct);
+
+        sprintf(message_hum, "Humidite : %d%%\r\n", humidite_pct);
+        envoyer_texte(message_hum);
+
+        if (Pompe_EstActive(&pompe) == true)
+        {
+          envoyer_texte("Pompe : ON\r\n\r\n");
+        }
+        else
+        {
+          envoyer_texte("Pompe : OFF\r\n\r\n");
         }
       }
     }
+    /* 4. Fonctionnement en MODE MANUEL */
     else
     {
-      /* Mode manuel : 1 et 2 basculent ON/OFF, 0 coupe tout */
-      char choix = 0;
-      if (HAL_UART_Receive(&huart2, (uint8_t *)&choix, 1, 10) == HAL_OK)
+      char touche = 0;
+
+      /* On regarde si l'utilisateur a tape une touche dans le terminal */
+      if (HAL_UART_Receive(&huart2, (uint8_t *)&touche, 1, 10) == HAL_OK)
       {
-        if (choix == '1')
+        if (touche == '1')
         {
-          if (etat_ventilo_manuel == 0)
+          if (ventilo_manuel_allume == 0)
           {
             HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_SET);
-            etat_ventilo_manuel = 1;
+            ventilo_manuel_allume = 1;
             envoyer_texte("Ventilateur : ON\r\n> ");
           }
           else
           {
             HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_RESET);
-            etat_ventilo_manuel = 0;
+            ventilo_manuel_allume = 0;
             envoyer_texte("Ventilateur : OFF\r\n> ");
           }
         }
-        else if (choix == '2')
+        else if (touche == '2')
         {
-          if (etat_pompe_manuel == 0)
+          Pompe_Basculer(&pompe);
+
+          if (Pompe_EstActive(&pompe) == true)
           {
-            HAL_GPIO_WritePin(PORT_POMPE, PIN_POMPE, GPIO_PIN_SET);
-            etat_pompe_manuel = 1;
             envoyer_texte("Pompe : ON\r\n> ");
           }
           else
           {
-            HAL_GPIO_WritePin(PORT_POMPE, PIN_POMPE, GPIO_PIN_RESET);
-            etat_pompe_manuel = 0;
             envoyer_texte("Pompe : OFF\r\n> ");
           }
         }
-        else if (choix == '0')
+        else if (touche == '0')
         {
           tout_arreter();
           envoyer_texte("Tout est arrete\r\n> ");
         }
       }
     }
+
   }
   /* USER CODE END 3 */
 }
@@ -294,13 +298,8 @@ void SystemClock_Config(void)
   RCC_OscInitTypeDef RCC_OscInitStruct = {0};
   RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
-  /** Configure the main internal regulator output voltage
-  */
   HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1);
 
-  /** Initializes the RCC Oscillators according to the specified parameters
-  * in the RCC_OscInitTypeDef structure.
-  */
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
   RCC_OscInitStruct.HSIState = RCC_HSI_ON;
   RCC_OscInitStruct.HSIDiv = RCC_HSI_DIV1;
@@ -311,8 +310,6 @@ void SystemClock_Config(void)
     Error_Handler();
   }
 
-  /** Initializes the CPU, AHB and APB buses clocks
-  */
   RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
                               |RCC_CLOCKTYPE_PCLK1;
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;
@@ -332,7 +329,6 @@ void SystemClock_Config(void)
   */
 static void MX_ADC1_Init(void)
 {
-
   /* USER CODE BEGIN ADC1_Init 0 */
 
   /* USER CODE END ADC1_Init 0 */
@@ -343,8 +339,6 @@ static void MX_ADC1_Init(void)
 
   /* USER CODE END ADC1_Init 1 */
 
-  /** Configure the global features of the ADC (Clock, Resolution, Data Alignment and number of conversion)
-  */
   hadc1.Instance = ADC1;
   hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV2;
   hadc1.Init.Resolution = ADC_RESOLUTION_12B;
@@ -369,9 +363,7 @@ static void MX_ADC1_Init(void)
     Error_Handler();
   }
 
-  /** Configure Regular Channel
-  */
-  sConfig.Channel = ADC_CHANNEL_4;
+  sConfig.Channel = ADC_CHANNEL_0;
   sConfig.Rank = ADC_REGULAR_RANK_1;
   sConfig.SamplingTime = ADC_SAMPLINGTIME_COMMON_1;
   if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
@@ -381,7 +373,6 @@ static void MX_ADC1_Init(void)
   /* USER CODE BEGIN ADC1_Init 2 */
 
   /* USER CODE END ADC1_Init 2 */
-
 }
 
 /**
@@ -391,7 +382,6 @@ static void MX_ADC1_Init(void)
   */
 static void MX_USART2_UART_Init(void)
 {
-
   /* USER CODE BEGIN USART2_Init 0 */
 
   /* USER CODE END USART2_Init 0 */
@@ -417,7 +407,6 @@ static void MX_USART2_UART_Init(void)
   /* USER CODE BEGIN USART2_Init 2 */
 
   /* USER CODE END USART2_Init 2 */
-
 }
 
 /**
@@ -432,42 +421,31 @@ static void MX_GPIO_Init(void)
 
   /* USER CODE END MX_GPIO_Init_1 */
 
-  /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_7, GPIO_PIN_RESET);
   HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_6|GPIO_PIN_7, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin : T_NRST_Pin */
   GPIO_InitStruct.Pin = T_NRST_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(T_NRST_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : PB0 PB1 PB7 */
-  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_7;
-  /*Configure GPIO pins : PB0 PB1 PB6 PB7 */
   GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_6|GPIO_PIN_7;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : LD3_Pin */
   GPIO_InitStruct.Pin = LD3_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LD3_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : PB4 PB5 */
   GPIO_InitStruct.Pin = GPIO_PIN_4|GPIO_PIN_5;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
@@ -482,14 +460,9 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE END 4 */
 
-/**
-  * @brief  This function is executed in case of error occurrence.
-  * @retval None
-  */
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
   while (1)
   {
@@ -497,18 +470,9 @@ void Error_Handler(void)
   /* USER CODE END Error_Handler_Debug */
 }
 #ifdef USE_FULL_ASSERT
-/**
-  * @brief  Reports the name of the source file and the source line number
-  *         where the assert_param error has occurred.
-  * @param  file: pointer to the source file name
-  * @param  line: assert_param error line source number
-  * @retval None
-  */
 void assert_failed(uint8_t *file, uint32_t line)
 {
   /* USER CODE BEGIN 6 */
-  /* User can add his own implementation to report the file name and line number,
-     ex: printf("Wrong parameters value: file %s on line %d\r\n", file, line) */
   /* USER CODE END 6 */
 }
 #endif /* USE_FULL_ASSERT */
