@@ -2,32 +2,16 @@
 #define INC_BOUTONS_H_
 
 #include "stm32g0xx_hal.h"
-#include <stdint.h>
 
-/* Broches de la carte double bouton */
-#define BTN_AUTO_PORT       GPIOB
-#define BTN_AUTO_PIN        GPIO_PIN_0   /* D3 */
+/* Broches du Grove Dual Button */
+#define PORT_BOUTON_AUTO    GPIOB
+#define PIN_BOUTON_AUTO     GPIO_PIN_4   /* SIG1 */
 
-#define BTN_MANUEL_PORT     GPIOB
-#define BTN_MANUEL_PIN      GPIO_PIN_1   /* D6 */
+#define PORT_BOUTON_MANUEL  GPIOB
+#define PIN_BOUTON_MANUEL   GPIO_PIN_5   /* SIG2 */
 
-/* Etat logique lors de l'appui (RESET si Pull-Up, SET si Pull-Down) */
-#define BTN_ETAT_APPUI      GPIO_PIN_RESET
-#define BTN_DEBOUNCE_MS     50U
-
-typedef enum {
-    MODE_AUTO = 0,
-    MODE_MANUEL
-} Systeme_ModeTypeDef;
-
-typedef struct {
-    GPIO_TypeDef *port;
-    uint16_t      pin;
-    GPIO_PinState dernier_etat;
-    uint32_t      dernier_temps_ms;
-} Bouton_HandleTypeDef;
-
-void Bouton_Init(Bouton_HandleTypeDef *hbtn, GPIO_TypeDef *port, uint16_t pin);
-uint8_t Bouton_EstAppuye(Bouton_HandleTypeDef *hbtn);
+/* Fonctions simples : retournent 1 si le bouton vient d'etre appuye, sinon 0 */
+int bouton_auto_appuye(void);
+int bouton_manuel_appuye(void);
 
 #endif /* INC_BOUTONS_H_ */

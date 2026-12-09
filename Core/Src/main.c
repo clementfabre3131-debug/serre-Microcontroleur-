@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : Pilotage automatique du ventilateur selon la temperature TMP235
+  * @brief          : Pilotage automatique et manuel (ventilateur et pompe)
   ******************************************************************************
   * @attention
   *
@@ -23,7 +23,9 @@
 /* USER CODE BEGIN Includes */
 #include "temperature.h"
 #include "ventilo.h"
+#include "boutons.h"
 #include <stdio.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -33,7 +35,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define PORT_POMPE       GPIOB
+#define PIN_POMPE        GPIO_PIN_6
+#define DELAI_MESURE_MS  1000
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -50,6 +54,11 @@ UART_HandleTypeDef huart2;
 Temp_HandleTypeDef    htemp;
 Temp_DataTypeDef      temp_data;
 Ventilo_HandleTypeDef hventilo;
+
+int mode_manuel = 0;               /* 0 = mode auto, 1 = mode manuel */
+int etat_ventilo_manuel = 0;       /* 0 = OFF, 1 = ON */
+int etat_pompe_manuel = 0;         /* 0 = OFF, 1 = ON */
+uint32_t temps_derniere_mesure = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -63,7 +72,28 @@ static void MX_ADC1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+void envoyer_texte(char *texte)
+{
+  HAL_UART_Transmit(&huart2, (uint8_t *)texte, strlen(texte), TEMP_UART_TIMEOUT_MS);
+}
 
+void tout_arreter(void)
+{
+  HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(PORT_POMPE, PIN_POMPE, GPIO_PIN_RESET);
+  hventilo.est_actif = 0;
+  etat_ventilo_manuel = 0;
+  etat_pompe_manuel = 0;
+}
+
+void afficher_menu_manuel(void)
+{
+  envoyer_texte("\r\n=== MODE MANUEL ===\r\n");
+  envoyer_texte("Tapez 1 : Allumer / Eteindre le VENTILATEUR\r\n");
+  envoyer_texte("Tapez 2 : Allumer / Eteindre la POMPE\r\n");
+  envoyer_texte("Tapez 0 : Tout arreter\r\n");
+  envoyer_texte("(Rappuyez sur le bouton MANUEL pour revenir en AUTO)\r\n> ");
+}
 /* USER CODE END 0 */
 
 /**
@@ -103,9 +133,9 @@ int main(void)
     Error_Handler();
   }
 
-  
-
   Ventilo_Initialiser(&hventilo);
+  tout_arreter();
+  envoyer_texte("Demarrage en MODE AUTOMATIQUE\r\n");
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -115,32 +145,111 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    Temp_StatusTypeDef status = Temp_Read(&htemp, &temp_data);
 
-    if (status == TEMP_OK)
+    /* Bouton AUTO (PB4) : repasse en mode automatique */
+    if (bouton_auto_appuye() == 1)
     {
-      uint8_t etat_ventilo = Ventilo_MettreAJour(&hventilo, temp_data.temperature_c);
-
-      Temp_PrintTerminal(&htemp, &temp_data);
-
-      char msg_ventilo[32];
-      int len = snprintf(msg_ventilo, sizeof(msg_ventilo), "Ventilo : %s\r\n\r\n", etat_ventilo ? "ON" : "OFF");
-      HAL_UART_Transmit(&huart2, (uint8_t *)msg_ventilo, (uint16_t)len, TEMP_UART_TIMEOUT_MS);
+      if (mode_manuel == 1)
+      {
+        tout_arreter();
+        mode_manuel = 0;
+        envoyer_texte("\r\n=== MODE AUTOMATIQUE ===\r\n");
+      }
     }
-    else if (status == TEMP_ERR_OUT_OF_RANGE)
+
+    /* Bouton MANUEL (PB5) : entre ou sort du mode manuel */
+    if (bouton_manuel_appuye() == 1)
     {
-      Ventilo_MettreAJour(&hventilo, 0.0f);
-      static const char warn_msg[] = "[WARN] Capteur TMP235 hors plage\r\n\r\n";
-      HAL_UART_Transmit(&huart2, (uint8_t *)warn_msg, sizeof(warn_msg) - 1U, TEMP_UART_TIMEOUT_MS);
+      if (mode_manuel == 0)
+      {
+        tout_arreter();
+        mode_manuel = 1;
+        afficher_menu_manuel();
+      }
+      else
+      {
+        tout_arreter();
+        mode_manuel = 0;
+        envoyer_texte("\r\n=== RETOUR EN MODE AUTOMATIQUE ===\r\n");
+      }
+    }
+
+    /* Execution selon le mode actif */
+    if (mode_manuel == 0)
+    {
+      /* Mode automatique : mesure toutes les 1000 ms sans bloquer les boutons */
+      if ((HAL_GetTick() - temps_derniere_mesure) >= DELAI_MESURE_MS)
+      {
+        temps_derniere_mesure = HAL_GetTick();
+        Temp_StatusTypeDef status = Temp_Read(&htemp, &temp_data);
+
+        if (status == TEMP_OK)
+        {
+          uint8_t etat_ventilo = Ventilo_MettreAJour(&hventilo, temp_data.temperature_c);
+
+          Temp_PrintTerminal(&htemp, &temp_data);
+
+          char msg_ventilo[32];
+          int len = snprintf(msg_ventilo, sizeof(msg_ventilo), "Ventilo : %s\r\n\r\n", etat_ventilo ? "ON" : "OFF");
+          HAL_UART_Transmit(&huart2, (uint8_t *)msg_ventilo, (uint16_t)len, TEMP_UART_TIMEOUT_MS);
+        }
+        else if (status == TEMP_ERR_OUT_OF_RANGE)
+        {
+          Ventilo_MettreAJour(&hventilo, 0.0f);
+          static const char warn_msg[] = "[WARN] Capteur TMP235 hors plage\r\n\r\n";
+          HAL_UART_Transmit(&huart2, (uint8_t *)warn_msg, sizeof(warn_msg) - 1U, TEMP_UART_TIMEOUT_MS);
+        }
+        else
+        {
+          Ventilo_MettreAJour(&hventilo, 0.0f);
+          static const char err_msg[] = "[ERR] Echec lecture ADC\r\n\r\n";
+          HAL_UART_Transmit(&huart2, (uint8_t *)err_msg, sizeof(err_msg) - 1U, TEMP_UART_TIMEOUT_MS);
+        }
+      }
     }
     else
     {
-      Ventilo_MettreAJour(&hventilo, 0.0f);
-      static const char err_msg[] = "[ERR] Echec lecture ADC\r\n\r\n";
-      HAL_UART_Transmit(&huart2, (uint8_t *)err_msg, sizeof(err_msg) - 1U, TEMP_UART_TIMEOUT_MS);
+      /* Mode manuel : 1 et 2 basculent ON/OFF, 0 coupe tout */
+      char choix = 0;
+      if (HAL_UART_Receive(&huart2, (uint8_t *)&choix, 1, 10) == HAL_OK)
+      {
+        if (choix == '1')
+        {
+          if (etat_ventilo_manuel == 0)
+          {
+            HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_SET);
+            etat_ventilo_manuel = 1;
+            envoyer_texte("Ventilateur : ON\r\n> ");
+          }
+          else
+          {
+            HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_RESET);
+            etat_ventilo_manuel = 0;
+            envoyer_texte("Ventilateur : OFF\r\n> ");
+          }
+        }
+        else if (choix == '2')
+        {
+          if (etat_pompe_manuel == 0)
+          {
+            HAL_GPIO_WritePin(PORT_POMPE, PIN_POMPE, GPIO_PIN_SET);
+            etat_pompe_manuel = 1;
+            envoyer_texte("Pompe : ON\r\n> ");
+          }
+          else
+          {
+            HAL_GPIO_WritePin(PORT_POMPE, PIN_POMPE, GPIO_PIN_RESET);
+            etat_pompe_manuel = 0;
+            envoyer_texte("Pompe : OFF\r\n> ");
+          }
+        }
+        else if (choix == '0')
+        {
+          tout_arreter();
+          envoyer_texte("Tout est arrete\r\n> ");
+        }
+      }
     }
-
-    HAL_Delay(1000);
   }
   /* USER CODE END 3 */
 }
