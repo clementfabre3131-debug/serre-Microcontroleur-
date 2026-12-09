@@ -21,6 +21,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "pompe.h"
+#include "humidite.h"
 #include "temperature.h"
 #include "ventilo.h"
 #include "boutons.h"
@@ -51,6 +53,10 @@ ADC_HandleTypeDef hadc1;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
+static Pompe_Handle_t hpompe;
+static char message[96];
+static uint32_t valeur_brute = 0;
+static uint8_t humidite = 0;
 Temp_HandleTypeDef    htemp;
 Temp_DataTypeDef      temp_data;
 Ventilo_HandleTypeDef hventilo;
@@ -128,6 +134,14 @@ int main(void)
   MX_USART2_UART_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
+  /* Initialisation de la pompe (mode AUTO par défaut, état OFF par sécurité) */
+  Pompe_Init(&hpompe, GPIOB, GPIO_PIN_0, GPIOB, GPIO_PIN_1, NULL, 0);
+
+  /* Seuils d'hystérésis : ON <= 35 %, OFF >= 50 % (à ajuster selon votre plante) */
+  Pompe_SetSeuils(&hpompe, 35.0f, 50.0f);
+
+  /* Calibration de l'ADC1 pour le capteur d'humidité */
+  Humidite_Initialiser(&hadc1);
   if (Temp_Init(&htemp, &hadc1, ADC_CHANNEL_0, &huart2) != TEMP_OK)
   {
     Error_Handler();
@@ -145,6 +159,23 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    /* 1. Mesure de l'humidité réelle du sol (%) */
+    Humidite_Lire(&hadc1, &valeur_brute, &humidite);
+
+    /* 2. Régulation automatique ON/OFF de la pompe avec hystérésis */
+    Pompe_RegulerHumidite(&hpompe, (float)humidite);
+
+    /* 3. Affichage de suivi en lecture seule sur le port série */
+    int len = snprintf(message, sizeof(message),
+                       "Brut: %lu | Humidite: %u%% | Pompe: %s\r\n",
+                       (unsigned long)valeur_brute,
+                       humidite,
+                       Pompe_EstActive(&hpompe) ? "ON" : "OFF");
+    if (len > 0) {
+        HAL_UART_Transmit(&huart2, (uint8_t *)message, (uint16_t)len, 100);
+    }
+
+    HAL_Delay(1000);
 
     /* Bouton AUTO (PB4) : repasse en mode automatique */
     if (bouton_auto_appuye() == 1)
@@ -340,7 +371,7 @@ static void MX_ADC1_Init(void)
 
   /** Configure Regular Channel
   */
-  sConfig.Channel = ADC_CHANNEL_0;
+  sConfig.Channel = ADC_CHANNEL_4;
   sConfig.Rank = ADC_REGULAR_RANK_1;
   sConfig.SamplingTime = ADC_SAMPLINGTIME_COMMON_1;
   if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
@@ -408,6 +439,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_7, GPIO_PIN_RESET);
   HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_6|GPIO_PIN_7, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
@@ -419,6 +451,8 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(T_NRST_GPIO_Port, &GPIO_InitStruct);
 
+  /*Configure GPIO pins : PB0 PB1 PB7 */
+  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_7;
   /*Configure GPIO pins : PB0 PB1 PB6 PB7 */
   GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_6|GPIO_PIN_7;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
