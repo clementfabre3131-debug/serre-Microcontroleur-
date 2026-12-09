@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : Main program body
+  * @brief          : Pilotage automatique du ventilateur selon la temperature TMP235
   ******************************************************************************
   * @attention
   *
@@ -21,7 +21,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "temperature.h"
+#include "ventilo.h"
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -45,7 +47,9 @@ ADC_HandleTypeDef hadc1;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-
+Temp_HandleTypeDef    htemp;
+Temp_DataTypeDef      temp_data;
+Ventilo_HandleTypeDef hventilo;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -54,7 +58,6 @@ static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_ADC1_Init(void);
 /* USER CODE BEGIN PFP */
-static void Terminal_Send(const char *message);
 
 /* USER CODE END PFP */
 
@@ -95,8 +98,14 @@ int main(void)
   MX_USART2_UART_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
-  Terminal_Send("\r\nLED LD3: PC6, changement d'etat toutes les 200 ms\r\n");
+  if (Temp_Init(&htemp, &hadc1, ADC_CHANNEL_0, &huart2) != TEMP_OK)
+  {
+    Error_Handler();
+  }
 
+  
+
+  Ventilo_Initialiser(&hventilo);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -106,8 +115,32 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    HAL_GPIO_TogglePin(LD3_GPIO_Port, LD3_Pin);
-    HAL_Delay(20);
+    Temp_StatusTypeDef status = Temp_Read(&htemp, &temp_data);
+
+    if (status == TEMP_OK)
+    {
+      uint8_t etat_ventilo = Ventilo_MettreAJour(&hventilo, temp_data.temperature_c);
+
+      Temp_PrintTerminal(&htemp, &temp_data);
+
+      char msg_ventilo[32];
+      int len = snprintf(msg_ventilo, sizeof(msg_ventilo), "Ventilo : %s\r\n\r\n", etat_ventilo ? "ON" : "OFF");
+      HAL_UART_Transmit(&huart2, (uint8_t *)msg_ventilo, (uint16_t)len, TEMP_UART_TIMEOUT_MS);
+    }
+    else if (status == TEMP_ERR_OUT_OF_RANGE)
+    {
+      Ventilo_MettreAJour(&hventilo, 0.0f);
+      static const char warn_msg[] = "[WARN] Capteur TMP235 hors plage\r\n\r\n";
+      HAL_UART_Transmit(&huart2, (uint8_t *)warn_msg, sizeof(warn_msg) - 1U, TEMP_UART_TIMEOUT_MS);
+    }
+    else
+    {
+      Ventilo_MettreAJour(&hventilo, 0.0f);
+      static const char err_msg[] = "[ERR] Echec lecture ADC\r\n\r\n";
+      HAL_UART_Transmit(&huart2, (uint8_t *)err_msg, sizeof(err_msg) - 1U, TEMP_UART_TIMEOUT_MS);
+    }
+
+    HAL_Delay(1000);
   }
   /* USER CODE END 3 */
 }
@@ -187,8 +220,8 @@ static void MX_ADC1_Init(void)
   hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
   hadc1.Init.DMAContinuousRequests = DISABLE;
   hadc1.Init.Overrun = ADC_OVR_DATA_PRESERVED;
-  hadc1.Init.SamplingTimeCommon1 = ADC_SAMPLETIME_1CYCLE_5;
-  hadc1.Init.SamplingTimeCommon2 = ADC_SAMPLETIME_1CYCLE_5;
+  hadc1.Init.SamplingTimeCommon1 = ADC_SAMPLETIME_160CYCLES_5;
+  hadc1.Init.SamplingTimeCommon2 = ADC_SAMPLETIME_160CYCLES_5;
   hadc1.Init.OversamplingMode = DISABLE;
   hadc1.Init.TriggerFrequencyMode = ADC_TRIGGER_FREQ_HIGH;
   if (HAL_ADC_Init(&hadc1) != HAL_OK)
@@ -271,6 +304,9 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_RESET);
 
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_RESET);
+
   /*Configure GPIO pin : T_NRST_Pin */
   GPIO_InitStruct.Pin = T_NRST_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
@@ -291,26 +327,19 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LD3_GPIO_Port, &GPIO_InitStruct);
 
+  /*Configure GPIO pin : PB7 */
+  GPIO_InitStruct.Pin = GPIO_PIN_7;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
   /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */
-static void Terminal_Send(const char *message)
-{
-  uint16_t length = 0U;
-
-  while (message[length] != '\0')
-  {
-    length++;
-  }
-
-  if (HAL_UART_Transmit(&huart2, (uint8_t *)message, length, HAL_MAX_DELAY) != HAL_OK)
-  {
-    Error_Handler();
-  }
-}
 
 /* USER CODE END 4 */
 
