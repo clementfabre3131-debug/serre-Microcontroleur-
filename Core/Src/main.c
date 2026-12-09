@@ -49,9 +49,9 @@ UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 static Pompe_Handle_t hpompe;
-char message[64];
-uint32_t valeur_brute = 0;
-uint8_t humidite = 0;
+static char message[96];
+static uint32_t valeur_brute = 0;
+static uint8_t humidite = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -65,18 +65,7 @@ static void MX_ADC1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-static void UART_LogEtat(float hum_pct)
-{
-    char msg[96];
-    int len = snprintf(msg, sizeof(msg),
-                       "Humidite: %d%% | Mode: %s | Pompe: %s\r\n",
-                       (int)hum_pct,
-                       (Pompe_GetMode(&hpompe) == POMPE_MODE_AUTO) ? "AUTO" : "MANUEL",
-                       Pompe_EstActive(&hpompe) ? "ON" : "OFF");
-    if (len > 0) {
-        HAL_UART_Transmit(&huart2, (uint8_t *)msg, (uint16_t)len, 100);
-    }
-}
+
 /* USER CODE END 0 */
 
 /**
@@ -111,17 +100,13 @@ int main(void)
   MX_USART2_UART_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
-  float humidite_sol_pct = 40.0f;
-  uint8_t rx_char = 0;
-  int valeur_en_cours = -1;
-
+  /* Initialisation de la pompe (mode AUTO par défaut, état OFF par sécurité) */
   Pompe_Init(&hpompe, GPIOB, GPIO_PIN_0, GPIOB, GPIO_PIN_1, NULL, 0);
+
+  /* Seuils d'hystérésis : ON <= 35 %, OFF >= 50 % (à ajuster selon votre plante) */
   Pompe_SetSeuils(&hpompe, 35.0f, 50.0f);
 
-  const char *banner = "\r\n--- Test Pompage ---\r\n"
-                       "Commandes: 0-100 + Entree (ou Espace) | '+' / '-' | 'm' (AUTO/MAN) | 'o' (ON/OFF)\r\n";
-  HAL_UART_Transmit(&huart2, (uint8_t *)banner, (uint16_t)strlen(banner), 100);
-  UART_LogEtat(humidite_sol_pct);
+  /* Calibration de l'ADC1 pour le capteur d'humidité */
   Humidite_Initialiser(&hadc1);
   /* USER CODE END 2 */
 
@@ -129,75 +114,26 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    Humidite_Lire(&hadc1, &valeur_brute, &humidite);
-
-    snprintf(message, sizeof(message), "Brut : %lu | Humidite : %u %%\r\n", valeur_brute, humidite);
-    HAL_UART_Transmit(&huart2, (uint8_t*)message, strlen(message), 100);
-
-    HAL_Delay(1000);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    if (__HAL_UART_GET_FLAG(&huart2, UART_FLAG_ORE))
-    {
-        __HAL_UART_CLEAR_OREFLAG(&huart2);
+    /* 1. Mesure de l'humidité réelle du sol (%) */
+    Humidite_Lire(&hadc1, &valeur_brute, &humidite);
+
+    /* 2. Régulation automatique ON/OFF de la pompe avec hystérésis */
+    Pompe_RegulerHumidite(&hpompe, (float)humidite);
+
+    /* 3. Affichage de suivi en lecture seule sur le port série */
+    int len = snprintf(message, sizeof(message),
+                       "Brut: %lu | Humidite: %u%% | Pompe: %s\r\n",
+                       (unsigned long)valeur_brute,
+                       humidite,
+                       Pompe_EstActive(&hpompe) ? "ON" : "OFF");
+    if (len > 0) {
+        HAL_UART_Transmit(&huart2, (uint8_t *)message, (uint16_t)len, 100);
     }
 
-    if (HAL_UART_Receive(&huart2, &rx_char, 1, 50) == HAL_OK)
-    {
-        if (rx_char >= '0' && rx_char <= '9')
-        {
-            if (valeur_en_cours < 0) {
-                valeur_en_cours = 0;
-            }
-            valeur_en_cours = valeur_en_cours * 10 + (rx_char - '0');
-            if (valeur_en_cours > 100) {
-                valeur_en_cours = 100;
-            }
-        }
-        else if (rx_char == '\r' || rx_char == '\n' || rx_char == ' ')
-        {
-            if (valeur_en_cours >= 0) {
-                humidite_sol_pct = (float)valeur_en_cours;
-                valeur_en_cours = -1;
-                Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
-                UART_LogEtat(humidite_sol_pct);
-            }
-        }
-        else if (rx_char == '+')
-        {
-            valeur_en_cours = -1;
-            humidite_sol_pct += 5.0f;
-            if (humidite_sol_pct > 100.0f) humidite_sol_pct = 100.0f;
-            Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
-            UART_LogEtat(humidite_sol_pct);
-        }
-        else if (rx_char == '-')
-        {
-            valeur_en_cours = -1;
-            humidite_sol_pct -= 5.0f;
-            if (humidite_sol_pct < 0.0f) humidite_sol_pct = 0.0f;
-            Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
-            UART_LogEtat(humidite_sol_pct);
-        }
-        else if (rx_char == 'm' || rx_char == 'M')
-        {
-            valeur_en_cours = -1;
-            Pompe_Mode_t nouveau = (Pompe_GetMode(&hpompe) == POMPE_MODE_AUTO)
-                                   ? POMPE_MODE_MANUEL : POMPE_MODE_AUTO;
-            Pompe_SetMode(&hpompe, nouveau);
-            Pompe_RegulerHumidite(&hpompe, humidite_sol_pct);
-            UART_LogEtat(humidite_sol_pct);
-        }
-        else if (rx_char == 'o' || rx_char == 'O')
-        {
-            valeur_en_cours = -1;
-            if (Pompe_GetMode(&hpompe) == POMPE_MODE_MANUEL) {
-                Pompe_Basculer(&hpompe);
-            }
-            UART_LogEtat(humidite_sol_pct);
-        }
-    }
+    HAL_Delay(1000);
   }
   /* USER CODE END 3 */
 }
@@ -288,7 +224,6 @@ static void MX_ADC1_Init(void)
 
   /** Configure Regular Channel
   */
-  sConfig.Channel = ADC_CHANNEL_0;
   sConfig.Channel = ADC_CHANNEL_4;
   sConfig.Rank = ADC_REGULAR_RANK_1;
   sConfig.SamplingTime = ADC_SAMPLINGTIME_COMMON_1;
