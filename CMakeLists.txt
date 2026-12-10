@@ -50,6 +50,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/boutons.c
     Core/Src/pompe.c
     Core/Src/humidite.c
+    Core/Src/LDR.c
+    Core/Src/modes.c
 )
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
