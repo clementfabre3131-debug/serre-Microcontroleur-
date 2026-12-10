@@ -11,10 +11,10 @@ extern "C" {
 #include <stddef.h>
 
 // Seuil d'humidité (%) par défaut en dessous duquel la pompe s'active
-#define POMPE_SEUIL_HUM_BAS_DEFAUT      (30.0f)
+#define POMPE_SEUIL_HUM_BAS_DEFAUT      (5.0f)
 
 // Seuil d'humidité (%) par défaut au-dessus duquel la pompe s'arrête
-#define POMPE_SEUIL_HUM_HAUT_DEFAUT     (45.0f)
+#define POMPE_SEUIL_HUM_HAUT_DEFAUT     (15.0f)
 
 // Bornes physiques d'humidité relative du sol (%)
 #define POMPE_HUMIDITE_MIN_PCT          (0.0f)
