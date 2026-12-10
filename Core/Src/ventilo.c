@@ -11,9 +11,14 @@ void Ventilo_Initialiser(Ventilo_HandleTypeDef *hventilo)
     HAL_GPIO_WritePin(hventilo->port, hventilo->pin, GPIO_PIN_RESET);
 }
 
+void Ventilo_ChangerSeuil(Ventilo_HandleTypeDef *hventilo, float nouveau_seuil_c)
+{
+    hventilo->seuil_on_c = nouveau_seuil_c;
+}
+
 uint8_t Ventilo_MettreAJour(Ventilo_HandleTypeDef *hventilo, float temperature_c)
 {
-    /* Active dès 23.0°C inclus (>=) */
+    /* Active dès que la température atteint le seuil (>=) */
     if (temperature_c >= hventilo->seuil_on_c)
     {
         hventilo->est_actif = 1U;

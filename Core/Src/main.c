@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : Serre intelligente - Mode Automatique et Mode Manuel
+  * @brief          : Serre intelligente - Mode Auto, Manuel et Reglage des seuils
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -49,7 +49,17 @@ Ventilo_HandleTypeDef ventilateur;
 Pompe_Handle_t        pompe;
 
 int mode_manuel = 0;            /* 0 = Automatique, 1 = Manuel */
+int mode_reglage_seuils = 0;    /* 0 = Menu manuel, 1 = Reglage des seuils */
 int ventilo_manuel_allume = 0;  /* 0 = Eteint, 1 = Allume */
+
+/* Seuils actifs utilises par le mode automatique */
+int seuil_temp_auto = 23;       /* En degres C */
+int seuil_hum_auto = 5;        /* En % (arret pompe a seuil + 15%) */
+
+/* Seuils temporaires pendant le reglage (avant validation) */
+int nouveau_seuil_temp = 23;
+int nouveau_seuil_hum = 5;
+
 uint32_t dernier_temps = 0;
 /* USER CODE END PV */
 
@@ -95,11 +105,30 @@ void tout_arreter(void)
 /* Affiche les commandes du mode manuel */
 void afficher_menu_manuel(void)
 {
-  envoyer_texte("\r\n=== MODE MANUEL ===\r\n");
+  char msg[80];
+
+  envoyer_texte("\r\n MODE MANUEL \r\n");
+  sprintf(msg, "Seuils AUTO actuels -> Temp : %d C | Humidite : %d%%\r\n", seuil_temp_auto, seuil_hum_auto);
+  envoyer_texte(msg);
   envoyer_texte("1 : Allumer / Eteindre le VENTILATEUR\r\n");
   envoyer_texte("2 : Allumer / Eteindre la POMPE\r\n");
+  envoyer_texte("3 : Regler les seuils du mode AUTO\r\n");
   envoyer_texte("0 : Tout arreter\r\n");
   envoyer_texte("(Rappuyez sur le bouton MANUEL pour revenir en AUTO)\r\n> ");
+}
+
+/* Affiche le sous-menu de reglage des seuils */
+void afficher_menu_seuils(void)
+{
+  char msg[90];
+
+  envoyer_texte("\r\n REGLAGE DES SEUILS \r\n");
+  sprintf(msg, "Seuil Temperature : %d C   (a : +1 C | z : -1 C)\r\n", nouveau_seuil_temp);
+  envoyer_texte(msg);
+  sprintf(msg, "Seuil Humidite    : %d%%   (e : +5%% | r : -5%%)\r\n", nouveau_seuil_hum);
+  envoyer_texte(msg);
+  envoyer_texte("v : VALIDER les nouveaux seuils\r\n");
+  envoyer_texte("q : ANNULER et revenir au menu manuel\r\n> ");
 }
 /* USER CODE END 0 */
 
@@ -116,7 +145,6 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-  
 
   /* USER CODE END Init */
 
@@ -145,6 +173,10 @@ int main(void)
     Error_Handler();
   }
 
+  /* Applique les seuils de depart */
+  Ventilo_ChangerSeuil(&ventilateur, (float)seuil_temp_auto);
+  Pompe_SetSeuils(&pompe, (float)seuil_hum_auto, (float)(seuil_hum_auto + 15));
+
   tout_arreter();
   Pompe_SetMode(&pompe, POMPE_MODE_AUTO);
   envoyer_texte("Demarrage en MODE AUTOMATIQUE\r\n");
@@ -165,6 +197,7 @@ int main(void)
       {
         tout_arreter();
         mode_manuel = 0;
+        mode_reglage_seuils = 0;
         Pompe_SetMode(&pompe, POMPE_MODE_AUTO);
         envoyer_texte("\r\n=== MODE AUTOMATIQUE ===\r\n");
       }
@@ -177,6 +210,7 @@ int main(void)
       {
         tout_arreter();
         mode_manuel = 1;
+        mode_reglage_seuils = 0;
         Pompe_SetMode(&pompe, POMPE_MODE_MANUEL);
         afficher_menu_manuel();
       }
@@ -184,6 +218,7 @@ int main(void)
       {
         tout_arreter();
         mode_manuel = 0;
+        mode_reglage_seuils = 0;
         Pompe_SetMode(&pompe, POMPE_MODE_AUTO);
         envoyer_texte("\r\n=== RETOUR EN MODE AUTOMATIQUE ===\r\n");
       }
@@ -250,38 +285,106 @@ int main(void)
       /* On regarde si l'utilisateur a tape une touche dans le terminal */
       if (HAL_UART_Receive(&huart2, (uint8_t *)&touche, 1, 10) == HAL_OK)
       {
-        if (touche == '1')
+        /* --- Sous-menu : REGLAGE DES SEUILS --- */
+        if (mode_reglage_seuils == 1)
         {
-          if (ventilo_manuel_allume == 0)
+          if (touche == 'a' || touche == 'A')
           {
-            HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_SET);
-            ventilo_manuel_allume = 1;
-            envoyer_texte("Ventilateur : ON\r\n> ");
+            if (nouveau_seuil_temp < 50)
+            {
+              nouveau_seuil_temp = nouveau_seuil_temp + 1;
+            }
+            afficher_menu_seuils();
           }
-          else
+          else if (touche == 'z' || touche == 'Z')
           {
-            HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_RESET);
-            ventilo_manuel_allume = 0;
-            envoyer_texte("Ventilateur : OFF\r\n> ");
+            if (nouveau_seuil_temp > 5)
+            {
+              nouveau_seuil_temp = nouveau_seuil_temp - 1;
+            }
+            afficher_menu_seuils();
           }
-        }
-        else if (touche == '2')
-        {
-          Pompe_Basculer(&pompe);
+          else if (touche == 'e' || touche == 'E')
+          {
+            if (nouveau_seuil_hum < 80)
+            {
+              nouveau_seuil_hum = nouveau_seuil_hum + 5;
+            }
+            afficher_menu_seuils();
+          }
+          else if (touche == 'r' || touche == 'R')
+          {
+            if (nouveau_seuil_hum > 5)
+            {
+              nouveau_seuil_hum = nouveau_seuil_hum - 5;
+            }
+            afficher_menu_seuils();
+          }
+          else if (touche == 'v' || touche == 'V')
+          {
+            /* Validation : on enregistre pour le mode AUTO, mais on reste en MANUEL */
+            seuil_temp_auto = nouveau_seuil_temp;
+            seuil_hum_auto = nouveau_seuil_hum;
 
-          if (Pompe_EstActive(&pompe) == true)
-          {
-            envoyer_texte("Pompe : ON\r\n> ");
+            Ventilo_ChangerSeuil(&ventilateur, (float)seuil_temp_auto);
+            Pompe_SetSeuils(&pompe, (float)seuil_hum_auto, (float)(seuil_hum_auto + 15));
+
+            mode_reglage_seuils = 0;
+            envoyer_texte("\r\n[OK] Nouveaux seuils enregistres pour le mode AUTO !\r\n");
+            afficher_menu_manuel();
           }
-          else
+          else if (touche == 'q' || touche == 'Q')
           {
-            envoyer_texte("Pompe : OFF\r\n> ");
+            /* Annulation : on revient au menu manuel sans rien changer */
+            mode_reglage_seuils = 0;
+            envoyer_texte("\r\nReglage annule.\r\n");
+            afficher_menu_manuel();
           }
         }
-        else if (touche == '0')
+        /* --- Menu principal du MODE MANUEL --- */
+        else
         {
-          tout_arreter();
-          envoyer_texte("Tout est arrete\r\n> ");
+          if (touche == '1')
+          {
+            if (ventilo_manuel_allume == 0)
+            {
+              HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_SET);
+              ventilo_manuel_allume = 1;
+              envoyer_texte("Ventilateur : ON\r\n> ");
+            }
+            else
+            {
+              HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_RESET);
+              ventilo_manuel_allume = 0;
+              envoyer_texte("Ventilateur : OFF\r\n> ");
+            }
+          }
+          else if (touche == '2')
+          {
+            Pompe_Basculer(&pompe);
+
+            if (Pompe_EstActive(&pompe) == true)
+            {
+              envoyer_texte("Pompe : ON\r\n> ");
+            }
+            else
+            {
+              envoyer_texte("Pompe : OFF\r\n> ");
+            }
+          }
+          else if (touche == '3')
+          {
+            /* On copie les seuils actuels avant de modifier */
+            nouveau_seuil_temp = seuil_temp_auto;
+            nouveau_seuil_hum = seuil_hum_auto;
+            mode_reglage_seuils = 1;
+            afficher_menu_seuils();
+          }
+          else if (touche == '0')
+          {
+            tout_arreter();
+            envoyer_texte("Tout est arrete\r\n> ");
+          }
         }
       }
     }
