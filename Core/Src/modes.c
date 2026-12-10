@@ -10,7 +10,7 @@
 
 #define CANAL_TEMP      ADC_CHANNEL_0   /* PA0 (A0) */
 #define CANAL_HUMIDITE  ADC_CHANNEL_4   /* PA4 (A2) */
-#define DELAI_MESURE    1000            /* 1000 ms = 1 seconde */
+#define DELAI_MESURE    1000            /* 1000 ms (1 seconde) */
 
 /* Peripheriques STM32 recus depuis main.c */
 static ADC_HandleTypeDef  *adc_serre;
@@ -23,9 +23,9 @@ static Ventilo_HandleTypeDef ventilateur;
 static Pompe_Handle_t        pompe;
 
 /* Variables d'etat des modes */
-static int mode_manuel = 0;            /* 0 = Automatique, 1 = Manuel */
-static int mode_reglage_seuils = 0;    /* 0 = Menu manuel, 1 = Reglage des seuils */
-static int ventilo_manuel_allume = 0;  /* 0 = Eteint, 1 = Allume */
+static int mode_manuel = 0;            /* 0 : Automatique, 1 : Manuel */
+static int mode_reglage_seuils = 0;    /* 0 : Menu manuel, 1 : Reglage des seuils */
+static int ventilo_manuel_allume = 0;  /* 0 : Eteint, 1 : Allume */
 
 /* Seuils actifs utilises par le mode automatique */
 static int seuil_temp_auto = 23;
@@ -38,7 +38,7 @@ static int nouveau_seuil_hum = 5;
 
 static uint32_t dernier_temps = 0;
 
-/* --- Fonctions internes --- */
+/* Fonctions internes */
 
 static void envoyer_texte(char *texte)
 {
@@ -78,7 +78,7 @@ static void afficher_menu_manuel(void)
     envoyer_texte("3 : Allumer / Eteindre la LED\r\n");
     envoyer_texte("4 : Regler les seuils du mode AUTO\r\n");
     envoyer_texte("0 : Tout arreter\r\n");
-    envoyer_texte("(Rappuyez sur le bouton MANUEL pour revenir en AUTO)\r\n> ");
+    envoyer_texte("(Appuyez sur le bouton AUTO pour revenir en AUTO)\r\n> ");
 }
 
 static void afficher_menu_seuils(void)
@@ -174,7 +174,7 @@ static void executer_mode_manuel(void)
         return;
     }
 
-    /* Sous-menu : REGLAGE DES SEUILS */
+    /* Sous menu : REGLAGE DES SEUILS */
     if (mode_reglage_seuils == 1)
     {
         if (touche == 'a' || touche == 'A')
@@ -284,7 +284,7 @@ static void executer_mode_manuel(void)
     }
 }
 
-/*  */
+/* Fonctions publiques */
 
 int Modes_Initialiser(ADC_HandleTypeDef *hadc, UART_HandleTypeDef *huart)
 {
@@ -319,7 +319,7 @@ int Modes_Initialiser(ADC_HandleTypeDef *hadc, UART_HandleTypeDef *huart)
 
 void Modes_MettreAJour(void)
 {
-    /* 1. Bouton AUTO (PB4) */
+    /* 1. Bouton AUTO (PB4) : passe en mode automatique */
     if (bouton_auto_appuye() == 1)
     {
         if (mode_manuel == 1)
@@ -332,7 +332,7 @@ void Modes_MettreAJour(void)
         }
     }
 
-    /* 2. Bouton MANUEL (PB5) */
+    /* 2. Bouton MANUEL (PB5) : passe uniquement en mode manuel */
     if (bouton_manuel_appuye() == 1)
     {
         if (mode_manuel == 0)
@@ -342,14 +342,6 @@ void Modes_MettreAJour(void)
             mode_reglage_seuils = 0;
             Pompe_SetMode(&pompe, POMPE_MODE_MANUEL);
             afficher_menu_manuel();
-        }
-        else
-        {
-            tout_arreter();
-            mode_manuel = 0;
-            mode_reglage_seuils = 0;
-            Pompe_SetMode(&pompe, POMPE_MODE_AUTO);
-            envoyer_texte("\r\n RETOUR EN MODE AUTOMATIQUE \r\n");
         }
     }
 
