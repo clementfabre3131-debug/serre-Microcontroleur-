@@ -1,5 +1,6 @@
 #include "pompe.h"
 
+// Vérification des broches obligatoires
 static bool Pompe_EstHandleValide(const Pompe_Handle_t *hpompe)
 {
     if ((hpompe == NULL) || (hpompe->in1_port == NULL) || (hpompe->in2_port == NULL)) {
@@ -25,15 +26,17 @@ Pompe_Status_t Pompe_Init(Pompe_Handle_t *hpompe,
     hpompe->ena_port   = ena_port;
     hpompe->ena_pin    = ena_pin;
 
+    // Paramètres par défaut au démarrage
     hpompe->seuil_bas  = POMPE_SEUIL_HUM_BAS_DEFAUT;
     hpompe->seuil_haut = POMPE_SEUIL_HUM_HAUT_DEFAUT;
     hpompe->mode       = POMPE_MODE_AUTO;
     hpompe->etat       = POMPE_ETAT_OFF;
 
-    // Arrêt immédiat des sorties au démarrage par sécurité 
+    // Arrêt des sorties au démarrage par sécurité 
     return Pompe_Eteindre(hpompe);
 }
 
+// Pilotage du pont en H
 Pompe_Status_t Pompe_SetEtat(Pompe_Handle_t *hpompe, Pompe_Etat_t etat)
 {
     if (!Pompe_EstHandleValide(hpompe)) {
@@ -41,7 +44,6 @@ Pompe_Status_t Pompe_SetEtat(Pompe_Handle_t *hpompe, Pompe_Etat_t etat)
     }
 
     if (etat == POMPE_ETAT_ON) {
-        // Sens unique pompe sur OUT1 (+) / OUT2 (-) : IN1 = 1, IN2 = 0
         HAL_GPIO_WritePin(hpompe->in2_port, hpompe->in2_pin, GPIO_PIN_RESET);
         HAL_GPIO_WritePin(hpompe->in1_port, hpompe->in1_pin, GPIO_PIN_SET);
 
@@ -51,7 +53,6 @@ Pompe_Status_t Pompe_SetEtat(Pompe_Handle_t *hpompe, Pompe_Etat_t etat)
 
         hpompe->etat = POMPE_ETAT_ON;
     } else if (etat == POMPE_ETAT_OFF) {
-        /* Coupure propre : ENA = 0 (si piloté), puis IN1 = 0 et IN2 = 0 */
         if (hpompe->ena_port != NULL) {
             HAL_GPIO_WritePin(hpompe->ena_port, hpompe->ena_pin, GPIO_PIN_RESET);
         }
@@ -77,6 +78,7 @@ Pompe_Status_t Pompe_Eteindre(Pompe_Handle_t *hpompe)
     return Pompe_SetEtat(hpompe, POMPE_ETAT_OFF);
 }
 
+// Inverse l'état courant mémorisé dans le handle
 Pompe_Status_t Pompe_Basculer(Pompe_Handle_t *hpompe)
 {
     if (!Pompe_EstHandleValide(hpompe)) {
@@ -89,6 +91,7 @@ Pompe_Status_t Pompe_Basculer(Pompe_Handle_t *hpompe)
     return Pompe_Allumer(hpompe);
 }
 
+// Bascule entre AUTO et MANUEL
 Pompe_Status_t Pompe_SetMode(Pompe_Handle_t *hpompe, Pompe_Mode_t mode)
 {
     if (!Pompe_EstHandleValide(hpompe)) {
@@ -109,6 +112,7 @@ Pompe_Status_t Pompe_SetSeuils(Pompe_Handle_t *hpompe, float seuil_bas, float se
         return POMPE_ERR_PARAM;
     }
 
+    // Contrôle les bornes autorisées et seuil_bas <= seuil_haut
     if ((seuil_bas < POMPE_HUMIDITE_MIN_PCT) || (seuil_haut > POMPE_HUMIDITE_MAX_PCT) || (seuil_bas > seuil_haut)) {
         return POMPE_ERR_PARAM;
     }
@@ -118,6 +122,7 @@ Pompe_Status_t Pompe_SetSeuils(Pompe_Handle_t *hpompe, float seuil_bas, float se
     return POMPE_OK;
 }
 
+// Calcule seuil_bas et seuil_haut centrés autour de la consigne
 Pompe_Status_t Pompe_SetConsigneHysteresis(Pompe_Handle_t *hpompe, float consigne, float hysteresis)
 {
     float demi_bande;
@@ -136,6 +141,7 @@ Pompe_Status_t Pompe_SetConsigneHysteresis(Pompe_Handle_t *hpompe, float consign
     bas  = consigne - demi_bande;
     haut = consigne + demi_bande;
 
+    // Saturation aux bornes autorisées si la bande dépasse [MIN, MAX]
     if (bas < POMPE_HUMIDITE_MIN_PCT) {
         bas = POMPE_HUMIDITE_MIN_PCT;
     }
@@ -175,6 +181,7 @@ Pompe_Status_t Pompe_RegulerHumidite(Pompe_Handle_t *hpompe, float humidite_pct)
         }
     }
 
+    // Entre seuil_bas et seuil_haut (zone morte), l'état actuel est conservé
     return POMPE_OK;
 }
 
