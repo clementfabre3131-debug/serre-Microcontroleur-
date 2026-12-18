@@ -24,6 +24,7 @@ static Temp_StatusTypeDef Temp_SelectChannel(Temp_HandleTypeDef *htemp)
     sConfig.Channel      = htemp->adc_channel;
     sConfig.SamplingTime = ADC_SAMPLINGTIME_COMMON_1;
 
+    // Adapte les paramètres selon le mode du séquenceur ADC
     if ((htemp->hadc->Instance->CFGR1 & ADC_CFGR1_CHSELRMOD) != 0U) {
         sConfig.Rank = ADC_REGULAR_RANK_1;
     } else {
@@ -37,6 +38,7 @@ static Temp_StatusTypeDef Temp_SelectChannel(Temp_HandleTypeDef *htemp)
     return TEMP_OK;
 }
 
+// Initialise le handle,calibre l'ADC et sélectionne le canal
 Temp_StatusTypeDef Temp_Init(Temp_HandleTypeDef *htemp,
                              ADC_HandleTypeDef *hadc,
                              uint32_t adc_channel,
@@ -62,6 +64,7 @@ Temp_StatusTypeDef Temp_Init(Temp_HandleTypeDef *htemp,
     return Temp_SelectChannel(htemp);
 }
 
+// Met à jour la tension de référence VREF utilisée pour la conversion ADC -> mV
 Temp_StatusTypeDef Temp_SetVref(Temp_HandleTypeDef *htemp, float vref_mv)
 {
     if ((htemp == NULL) || (vref_mv < 1800.0f) || (vref_mv > 3600.0f)) {
@@ -72,6 +75,7 @@ Temp_StatusTypeDef Temp_SetVref(Temp_HandleTypeDef *htemp, float vref_mv)
     return TEMP_OK;
 }
 
+// Définit une correction affine (gain et offset en °C) appliquée après conversion
 Temp_StatusTypeDef Temp_SetCalibration(Temp_HandleTypeDef *htemp,
                                        float gain,
                                        float offset_c)
@@ -86,6 +90,7 @@ Temp_StatusTypeDef Temp_SetCalibration(Temp_HandleTypeDef *htemp,
 }
 
 
+// Convertit la tension (mV) en °C selon les 3 plages linéaires du TMP235
 float Temp_ConvertMvToCelsius(float voltage_mv)
 {
     // Equation : TA = (VOUT - VOFFS) / TC + TINFL
@@ -98,6 +103,7 @@ float Temp_ConvertMvToCelsius(float voltage_mv)
     }
 }
 
+// Effectue une acquisition moyennée, convertit en °C et applique la calibration
 Temp_StatusTypeDef Temp_Read(Temp_HandleTypeDef *htemp, Temp_DataTypeDef *data)
 {
     if ((htemp == NULL) || (htemp->hadc == NULL) || (data == NULL)) {
@@ -107,16 +113,19 @@ Temp_StatusTypeDef Temp_Read(Temp_HandleTypeDef *htemp, Temp_DataTypeDef *data)
     uint16_t samples = (htemp->nb_samples > 0U) ? htemp->nb_samples : 1U;
     uint32_t adc_sum = 0U;
 
+    // Resélectionne le canal au cas où l'ADC est partagé avec d'autres capteurs
     if (Temp_SelectChannel(htemp) != TEMP_OK) {
         return TEMP_ERR_ADC;
     }
 
+    // Accumulation de plusieurs échantillons pour lisser le bruit par moyennage
     for (uint16_t i = 0U; i < samples; i++) {
         if (HAL_ADC_Start(htemp->hadc) != HAL_OK) {
             return TEMP_ERR_ADC;
         }
 
         if (HAL_ADC_PollForConversion(htemp->hadc, TEMP_ADC_TIMEOUT_MS) != HAL_OK) {
+            // Arrêt propre de l'ADC en cas d'échec ou de timeout
             (void)HAL_ADC_Stop(htemp->hadc);
             return TEMP_ERR_ADC;
         }
@@ -128,6 +137,7 @@ Temp_StatusTypeDef Temp_Read(Temp_HandleTypeDef *htemp, Temp_DataTypeDef *data)
         }
     }
 
+    // Calcul de la moyenne brute, conversion en mV puis en °C calibré
     data->raw_adc       = (uint16_t)(adc_sum / samples);
     data->voltage_mv    = ((float)data->raw_adc * htemp->vref_mv) / TEMP_ADC_MAX_VALUE;
     float raw_temp_c    = Temp_ConvertMvToCelsius(data->voltage_mv);
@@ -141,6 +151,7 @@ Temp_StatusTypeDef Temp_Read(Temp_HandleTypeDef *htemp, Temp_DataTypeDef *data)
     return TEMP_OK;
 }
 
+// Formate et transmet la mesure sur l'UART sans utiliser le format %f dans snprintf
 Temp_StatusTypeDef Temp_PrintTerminal(Temp_HandleTypeDef *htemp,
                                       const Temp_DataTypeDef *data)
 {
@@ -149,6 +160,7 @@ Temp_StatusTypeDef Temp_PrintTerminal(Temp_HandleTypeDef *htemp,
     }
 
     // Conversion en centièmes de °C et en mV 
+    // Arrondi à l'entier le plus proche (+0.5 / -0.5) et séparation partie entière / décimale
     int32_t temp_x100 = (int32_t)(data->temperature_c * 100.0f
                         + ((data->temperature_c >= 0.0f) ? 0.5f : -0.5f));
     const char *sign  = (temp_x100 < 0) ? "-" : "";
@@ -164,6 +176,7 @@ Temp_StatusTypeDef Temp_PrintTerminal(Temp_HandleTypeDef *htemp,
                        sign, (long)int_part, (long)frac_part,
                        (long)mv_int, data->raw_adc);
 
+    // Vérifie l'absence d'erreur de formatage ou de troncature du tampon
     if ((len <= 0) || (len >= (int)sizeof(tx_buf))) {
         return TEMP_ERR_UART;
     }
