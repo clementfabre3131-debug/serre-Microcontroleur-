@@ -97,6 +97,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    // Gère les boutons AUTO/MANUEL et exécute le mode actif en continu
     Modes_MettreAJour();
   }
   /* USER CODE END 3 */
