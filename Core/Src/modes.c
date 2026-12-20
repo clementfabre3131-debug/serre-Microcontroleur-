@@ -8,43 +8,45 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CANAL_TEMP      ADC_CHANNEL_0   /* PA0 (A0) */
-#define CANAL_HUMIDITE  ADC_CHANNEL_4   /* PA4 (A2) */
-#define DELAI_MESURE    1000            /* 1000 ms (1 seconde) */
+#define CANAL_TEMP      ADC_CHANNEL_0   // PA0 (A0)
+#define CANAL_HUMIDITE  ADC_CHANNEL_4   // PA4 (A2)
+#define DELAI_MESURE    1000            // 1000 ms (1 seconde)
 
-/* Peripheriques STM32 recus depuis main.c */
+// Périphériques STM32 reçus depuis main.c
 static ADC_HandleTypeDef  *adc_serre;
 static UART_HandleTypeDef *uart_serre;
 
-/* Handles des capteurs et actionneurs */
+// Handles des capteurs et actionneurs
 static Temp_HandleTypeDef    capteur_temp;
 static Temp_DataTypeDef      mesure_temp;
 static Ventilo_HandleTypeDef ventilateur;
 static Pompe_Handle_t        pompe;
 
-/* Variables d'etat des modes */
-static int mode_manuel = 0;            /* 0 : Automatique, 1 : Manuel */
-static int mode_reglage_seuils = 0;    /* 0 : Menu manuel, 1 : Reglage des seuils */
-static int ventilo_manuel_allume = 0;  /* 0 : Eteint, 1 : Allume */
+// Variables d'état des modes
+static int mode_manuel = 0;            // 0 : Auto, 1 : Manuel
+static int mode_reglage_seuils = 0;    // 0 : Menu manuel, 1 : Réglage seuils
+static int ventilo_manuel_allume = 0;  // 0 : Éteint, 1 : Allumé
 
-/* Seuils actifs utilises par le mode automatique */
+// Seuils actifs du mode automatique
 static int seuil_temp_auto = 23;
 static int seuil_hum_auto = 5;
 static int seuil_lum_auto = LDR_SEUIL_DEFAUT;
 
-/* Seuils temporaires pendant le reglage (avant validation) */
+// Seuils temporaires pendant le réglage
 static int nouveau_seuil_temp = 23;
 static int nouveau_seuil_hum = 5;
 
 static uint32_t dernier_temps = 0;
 
-/* Fonctions internes */
+// Fonctions internes
 
+// Envoie du texte sur le terminal série
 static void envoyer_texte(char *texte)
 {
     HAL_UART_Transmit(uart_serre, (uint8_t *)texte, strlen(texte), 100);
 }
 
+// Sélectionne un canal unique sur l'ADC1
 static void choisir_capteur_adc(uint32_t canal)
 {
     ADC_ChannelConfTypeDef config = {0};
@@ -56,6 +58,7 @@ static void choisir_capteur_adc(uint32_t canal)
     HAL_ADC_ConfigChannel(adc_serre, &config);
 }
 
+// Arrête tous les actionneurs par sécurité
 static void tout_arreter(void)
 {
     HAL_GPIO_WritePin(VENTILO_GPIO_PORT, VENTILO_GPIO_PIN, GPIO_PIN_RESET);
@@ -65,6 +68,7 @@ static void tout_arreter(void)
     LDR_EteindreLED();
 }
 
+// Affiche le menu du mode manuel
 static void afficher_menu_manuel(void)
 {
     char msg[80];
@@ -81,6 +85,7 @@ static void afficher_menu_manuel(void)
     envoyer_texte("(Appuyez sur le bouton AUTO pour revenir en AUTO)\r\n> ");
 }
 
+// Affiche le sous-menu de réglage des seuils
 static void afficher_menu_seuils(void)
 {
     char msg[90];
@@ -94,6 +99,7 @@ static void afficher_menu_seuils(void)
     envoyer_texte("q : ANNULER et revenir au menu manuel\r\n> ");
 }
 
+// Lit les capteurs et régule les actionneurs toutes les secondes
 static void executer_mode_auto(void)
 {
     if ((HAL_GetTick() - dernier_temps) < DELAI_MESURE)
@@ -102,7 +108,7 @@ static void executer_mode_auto(void)
     }
     dernier_temps = HAL_GetTick();
 
-    /* 1. Temperature + Ventilo */
+    // 1. Température + Ventilateur
     choisir_capteur_adc(CANAL_TEMP);
     if (Temp_Read(&capteur_temp, &mesure_temp) == TEMP_OK)
     {
@@ -124,7 +130,7 @@ static void executer_mode_auto(void)
         envoyer_texte("Erreur capteur temperature\r\n");
     }
 
-    /* 2. Humidite + Pompe */
+    // 2. Humidité + Pompe
     uint32_t valeur_brute = 0;
     uint8_t humidite_pct = 0;
     char message_hum[50];
@@ -145,7 +151,7 @@ static void executer_mode_auto(void)
         envoyer_texte("Pompe : OFF\r\n");
     }
 
-    /* 3. Lumiere (LDR) + LED */
+    // 3. Lumière (LDR) + LED
     char message_lum[50];
 
     choisir_capteur_adc(LDR_CANAL_ADC);
@@ -165,6 +171,7 @@ static void executer_mode_auto(void)
     }
 }
 
+// Gère les commandes clavier reçues en UART
 static void executer_mode_manuel(void)
 {
     char touche = 0;
@@ -174,7 +181,7 @@ static void executer_mode_manuel(void)
         return;
     }
 
-    /* Sous menu : REGLAGE DES SEUILS */
+    // Sous-menu réglage des seuils
     if (mode_reglage_seuils == 1)
     {
         if (touche == 'a' || touche == 'A')
@@ -209,6 +216,7 @@ static void executer_mode_manuel(void)
             }
             afficher_menu_seuils();
         }
+        // Valide et applique les nouveaux seuils
         else if (touche == 'v' || touche == 'V')
         {
             seuil_temp_auto = nouveau_seuil_temp;
@@ -220,6 +228,7 @@ static void executer_mode_manuel(void)
             envoyer_texte("\r\n[OK] Nouveaux seuils enregistres pour le mode AUTO !\r\n");
             afficher_menu_manuel();
         }
+        // Annule le réglage
         else if (touche == 'q' || touche == 'Q')
         {
             mode_reglage_seuils = 0;
@@ -227,7 +236,7 @@ static void executer_mode_manuel(void)
             afficher_menu_manuel();
         }
     }
-    /* Menu principal du MODE MANUEL */
+    // Menu principal manuel
     else
     {
         if (touche == '1')
@@ -284,8 +293,9 @@ static void executer_mode_manuel(void)
     }
 }
 
-/* Fonctions publiques */
+// Fonctions publiques
 
+// Initialise les modules et démarre en mode AUTO
 int Modes_Initialiser(ADC_HandleTypeDef *hadc, UART_HandleTypeDef *huart)
 {
     adc_serre = hadc;
@@ -317,9 +327,10 @@ int Modes_Initialiser(ADC_HandleTypeDef *hadc, UART_HandleTypeDef *huart)
     return 0;
 }
 
+// Gère les boutons AUTO/MANUEL et exécute le mode actif
 void Modes_MettreAJour(void)
 {
-    /* 1. Bouton AUTO (PB4) : passe en mode automatique */
+    // 1. Bouton AUTO (PB4) : passe en mode automatique
     if (bouton_auto_appuye() == 1)
     {
         if (mode_manuel == 1)
@@ -332,7 +343,7 @@ void Modes_MettreAJour(void)
         }
     }
 
-    /* 2. Bouton MANUEL (PB5) : passe uniquement en mode manuel */
+    // 2. Bouton MANUEL (PB5) : passe uniquement en mode manuel
     if (bouton_manuel_appuye() == 1)
     {
         if (mode_manuel == 0)
@@ -345,7 +356,7 @@ void Modes_MettreAJour(void)
         }
     }
 
-    /* 3. Execution du mode actif */
+    // 3. Exécution du mode actif
     if (mode_manuel == 0)
     {
         executer_mode_auto();
